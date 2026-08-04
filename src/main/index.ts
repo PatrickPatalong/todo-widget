@@ -2,11 +2,12 @@ import { app, BrowserWindow, ipcMain, screen } from 'electron'
 import * as path from 'path'
 import * as fs from 'fs'
 import { parseTodos } from './parser'
-import { setTaskDone, setTaskOpen, setTaskHints } from './actions'
+import { setTaskDone, setTaskOpen, setTaskHints, addTask } from './actions'
 import { loadConfig, saveConfig } from './config'
 import { spawnClaude } from './claude'
 
-const todosPath = path.join(__dirname, '..', '..', 'todos.md')
+const appRoot  = app.getAppPath()
+const todosPath = path.join(appRoot, 'todos.md')
 let win: BrowserWindow | null = null
 
 function createWindow() {
@@ -29,7 +30,7 @@ function createWindow() {
     skipTaskbar: true,
     resizable: true,
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
+      preload: path.join(appRoot, 'dist', 'main', 'main', 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
     },
@@ -74,6 +75,12 @@ ipcMain.handle('todos:setOpen', (_e, taskNumber: string, taskSection: string) =>
 
 ipcMain.handle('todos:setHints', (_e, taskNumber: string, taskSection: string, hints: string[]) => {
   setTaskHints(todosPath, taskNumber, taskSection, hints)
+  const content = fs.readFileSync(todosPath, 'utf-8')
+  return parseTodos(content)
+})
+
+ipcMain.handle('todos:addTask', (_e, text: string) => {
+  addTask(todosPath, text)
   const content = fs.readFileSync(todosPath, 'utf-8')
   return parseTodos(content)
 })

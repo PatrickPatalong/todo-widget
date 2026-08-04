@@ -18,6 +18,7 @@ body {
 }
 
 .widget {
+  -webkit-app-region: no-drag;
   background: rgba(32, 32, 32, 0.92);
   border: 1px solid rgba(255,255,255,0.15);
   border-radius: 12px;

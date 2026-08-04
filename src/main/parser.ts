@@ -1,4 +1,4 @@
-import { Task, ParseResult, Thema } from '../../shared/types'
+import { Task, ParseResult, Thema } from '../shared/types'
 
 const today = new Date().toISOString().slice(0, 10)
 
@@ -43,11 +43,16 @@ export function parseTodos(content: string): ParseResult {
     if (!/^\| \d/.test(line)) continue
 
     const [mainPart, hintsPart] = line.split('||', 2)
+    // Strip trailing due-date badge before column splitting so it doesn't add a phantom column
+    const mainClean = mainPart
+      .replace(/\s*\*\*(?:Fällig|Due):\s*\d{4}-\d{2}-\d{2}\*\*\s*$/, '')
+      .replace(/\s*\*\*(?:Fällig|Due):\s*\d{4}-\d{2}-\d{2}\*\*\s*\|\s*$/, '')
+      .trimEnd()
     const hints = hintsPart
       ? hintsPart.split('|').map(h => h.trim()).filter(Boolean)
       : []
 
-    const cols = mainPart.split('|').map(c => c.trim()).filter(Boolean)
+    const cols = mainClean.split('|').map(c => c.trim()).filter(Boolean)
     if (cols.length < 3) continue
 
     const taskNum = cols[0]
@@ -105,8 +110,8 @@ export function parseTodos(content: string): ParseResult {
     if (task.isDoneToday) doneToday.push(task)
     if (isHeute) { heute.push(task); continue }
     if (!isDone && dueDate && dueDate < today) overdue.push(task)
-    if (dueDate === today) dueToday.push(task)
-    else if (dueDate > today && dueDate <= weekEnd) dueThisWeek.push(task)
+    if (!isDone && dueDate === today) dueToday.push(task)
+    else if (!isDone && dueDate > today && dueDate <= weekEnd) dueThisWeek.push(task)
     if (!isDone && !dueDate) noDueDate.push(task)
   }
 

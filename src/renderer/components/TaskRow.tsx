@@ -1,5 +1,5 @@
 import React from 'react'
-import type { Task } from '../../../shared/types'
+import type { Task } from '../../shared/types'
 
 interface Props {
   task: Task
