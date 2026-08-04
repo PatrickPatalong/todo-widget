@@ -136,3 +136,38 @@ export function setTaskHints(filePath: string, taskNumber: string, taskSection: 
 
   writeLines(filePath, lines)
 }
+
+export function addTask(filePath: string, text: string): void {
+  const lines = readLines(filePath)
+
+  // Find highest task number
+  let maxNum = 0
+  for (const line of lines) {
+    const m = line.match(/^\| (\d+)(?:\.\d+)* \|/)
+    if (m) {
+      const n = parseInt(m[1], 10)
+      if (n > maxNum) maxNum = n
+    }
+  }
+  const newNum = maxNum + 1
+
+  // Find "Heute" section and append after last row in it
+  let lastHeuteIdx = -1
+  let currentSection = ''
+  for (let i = 0; i < lines.length; i++) {
+    const sm = lines[i].match(/^## (.+)/)
+    if (sm) currentSection = sm[1].trim()
+    if (/^Heute|^Today/i.test(currentSection) && /^\|/.test(lines[i])) {
+      lastHeuteIdx = i
+    }
+  }
+
+  const newRow = `| ${newNum} | ${text} | — | Offen | |`
+  if (lastHeuteIdx >= 0) {
+    lines.splice(lastHeuteIdx + 1, 0, newRow)
+  } else {
+    lines.push(newRow)
+  }
+
+  writeLines(filePath, lines)
+}

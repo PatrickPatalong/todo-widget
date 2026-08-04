@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react'
-import type { ParseResult, Task } from '../../shared/types'
+import type { ParseResult, Task } from '../shared/types'
 import TaskRow from './components/TaskRow'
 import ChatPanel from './components/ChatPanel'
 
@@ -10,6 +10,7 @@ declare global {
       setDone: (num: string, section: string) => Promise<ParseResult>
       setOpen: (num: string, section: string) => Promise<ParseResult>
       setHints: (num: string, section: string, hints: string[]) => Promise<ParseResult>
+      addTask: (text: string) => Promise<ParseResult>
       loadConfig: () => Promise<unknown>
       saveConfig: (cfg: unknown) => Promise<void>
       sendClaude: (msg: string) => Promise<string>
@@ -52,14 +53,15 @@ export default function App() {
 
   const handleQuickAdd = async (e: React.KeyboardEvent) => {
     if (e.key !== 'Enter' || !quickAdd.trim()) return
-    await window.api.sendClaude(`Füge eine neue Aufgabe hinzu: "${quickAdd.trim()}"`)
+    const result = await window.api.addTask(quickAdd.trim())
+    setData(result)
     setQuickAdd('')
     await load()
   }
 
-  const totalToday = (data?.heute.length ?? 0)
-  const doneToday  = (data?.doneToday.length ?? 0)
-  const progress   = totalToday > 0 ? (doneToday / totalToday) * 100 : 0
+  const totalToday = (data?.heute.filter(t => !t.isDone).length ?? 0) + (data?.doneToday.filter(t => /^Heute|^Today/i.test(t.section)).length ?? 0)
+  const doneCount  = (data?.doneToday.filter(t => /^Heute|^Today/i.test(t.section)).length ?? 0)
+  const progress   = totalToday > 0 ? (doneCount / totalToday) * 100 : 0
 
   return (
     <div className="widget">
@@ -78,7 +80,7 @@ export default function App() {
           <div className="progress-bar-wrap">
             <div className="progress-bar-fill" style={{ width: `${progress}%` }} />
           </div>
-          <div className="progress-label">{doneToday}/{totalToday} erledigt</div>
+          <div className="progress-label">{doneCount}/{totalToday} erledigt</div>
         </>
       )}
 

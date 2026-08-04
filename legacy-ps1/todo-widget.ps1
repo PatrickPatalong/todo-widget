@@ -4,8 +4,9 @@ Add-Type -AssemblyName PresentationCore
 Add-Type -AssemblyName WindowsBase
 
 $scriptDir  = Split-Path -Parent $MyInvocation.MyCommand.Path
-$todosFile  = Join-Path $scriptDir "todos.md"
-$configFile = Join-Path $scriptDir "todo-widget.config.json"
+$widgetRoot = Split-Path -Parent $scriptDir
+$todosFile  = Join-Path $widgetRoot "todos.md"
+$configFile = Join-Path $widgetRoot "todo-widget.config.json"
 
 . "$scriptDir\todo-widget-config.ps1"
 . "$scriptDir\todo-widget-parser.ps1"
