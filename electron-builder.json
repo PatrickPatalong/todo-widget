@@ -1,0 +1,19 @@
+{
+  "appId": "com.todo-widget.app",
+  "productName": "ToDo Widget",
+  "directories": {
+    "output": "release"
+  },
+  "files": [
+    "dist/**/*",
+    "package.json"
+  ],
+  "win": {
+    "target": "nsis",
+    "icon": "assets/icon.ico"
+  },
+  "nsis": {
+    "oneClick": true,
+    "perMachine": false
+  }
+}
