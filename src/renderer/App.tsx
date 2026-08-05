@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useRef } from 'react'
 import type { ParseResult, Task } from '../shared/types'
 import TaskRow from './components/TaskRow'
 import ChatPanel from './components/ChatPanel'
+import ThemenPanel from './components/ThemenPanel'
 
 declare global {
   interface Window {
@@ -59,9 +60,12 @@ export default function App() {
     await load()
   }
 
-  const totalToday = (data?.heute.filter(t => !t.isDone).length ?? 0) + (data?.doneToday.filter(t => /^Heute|^Today/i.test(t.section)).length ?? 0)
-  const doneCount  = (data?.doneToday.filter(t => /^Heute|^Today/i.test(t.section)).length ?? 0)
-  const progress   = totalToday > 0 ? (doneCount / totalToday) * 100 : 0
+  const openHeute   = data?.heute.filter(t => !t.isDone).length ?? 0
+  const openDueToday = data?.dueToday.filter(t => !t.isDone).length ?? 0
+  const openOverdue  = data?.overdue.filter(t => !t.isDone).length ?? 0
+  const doneCount    = data?.doneToday.length ?? 0
+  const totalToday   = openHeute + openDueToday + openOverdue + doneCount
+  const progress     = totalToday > 0 ? (doneCount / totalToday) * 100 : 0
 
   return (
     <div className="widget">
@@ -98,6 +102,11 @@ export default function App() {
           </div>
 
           <div className="widget-content">
+            {/* Themen */}
+            {data && data.themen.length > 0 && (
+              <ThemenPanel themen={data.themen} onToggle={handleToggle} />
+            )}
+
             {/* Overdue */}
             {data && data.overdue.length > 0 && (
               <>
