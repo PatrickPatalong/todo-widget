@@ -5,6 +5,7 @@ import { parseTodos } from './parser'
 import { setTaskDone, setTaskOpen, setTaskHints, addTask } from './actions'
 import { loadConfig, saveConfig } from './config'
 import { spawnClaude } from './claude'
+import { parseCommand } from './commands'
 
 const appRoot  = app.getAppPath()
 const todosPath = path.join(appRoot, 'todos.md')
@@ -90,7 +91,16 @@ ipcMain.handle('config:load', () => loadConfig())
 ipcMain.handle('config:save', (_e, cfg) => saveConfig(cfg))
 
 ipcMain.handle('claude:send', async (_e, message: string) => {
-  return spawnClaude(message)
+  // Try local command parser first — instant response
+  const result = parseCommand(todosPath, message)
+  if (result.handled) {
+    const content = fs.readFileSync(todosPath, 'utf-8')
+    return { message: result.message, data: parseTodos(content) }
+  }
+  // Fall back to Claude for unrecognized commands
+  const reply = await spawnClaude(message)
+  const content = fs.readFileSync(todosPath, 'utf-8')
+  return { message: reply, data: parseTodos(content) }
 })
 
 ipcMain.on('window:close', () => win?.close())

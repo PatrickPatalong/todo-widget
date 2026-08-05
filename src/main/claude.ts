@@ -2,7 +2,7 @@ import { spawn } from 'child_process'
 
 export function spawnClaude(message: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const proc = spawn('claude', ['-p', message], {
+    const proc = spawn('claude', ['-p', '--dangerously-skip-permissions', '-'], {
       shell: true,
       env: { ...process.env },
     })
@@ -19,5 +19,8 @@ export function spawnClaude(message: string): Promise<string> {
     })
 
     proc.on('error', reject)
+
+    proc.stdin.write(message, 'utf-8')
+    proc.stdin.end()
   })
 }
