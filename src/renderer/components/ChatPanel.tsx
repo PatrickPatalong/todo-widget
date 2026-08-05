@@ -1,34 +1,35 @@
 import React, { useState, useRef, useCallback } from 'react'
+import type { ParseResult } from '../../shared/types'
 
 interface Props {
-  onRefresh: () => void
+  onResult: (data: ParseResult) => void
 }
 
-export default function ChatPanel({ onRefresh }: Props) {
-  const [input, setInput]     = useState('')
-  const [status, setStatus]   = useState('')
+export default function ChatPanel({ onResult }: Props) {
+  const [input, setInput]       = useState('')
+  const [status, setStatus]     = useState('')
   const [response, setResponse] = useState('')
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading]   = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
   const send = useCallback(async () => {
     const msg = input.trim()
     if (!msg || loading) return
     setLoading(true)
-    setStatus('Denkt nach...')
+    setStatus('Verarbeite...')
     setResponse('')
     try {
       const result = await window.api.sendClaude(msg)
-      setResponse(result)
+      setResponse(result.message ?? '')
       setStatus('')
       setInput('')
-      onRefresh()
+      onResult(result.data)
     } catch (err) {
       setStatus(`Fehler: ${err}`)
     } finally {
       setLoading(false)
     }
-  }, [input, loading, onRefresh])
+  }, [input, loading, onResult])
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') send()
@@ -40,7 +41,7 @@ export default function ChatPanel({ onRefresh }: Props) {
         <input
           ref={inputRef}
           className="chat-input"
-          placeholder="Frag den Secretary..."
+          placeholder='z.B. "subtask 240 Test" oder Frage stellen...'
           value={input}
           onChange={e => setInput(e.target.value)}
           onKeyDown={onKeyDown}

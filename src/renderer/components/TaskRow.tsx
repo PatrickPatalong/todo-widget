@@ -1,9 +1,11 @@
 import React from 'react'
 import type { Task } from '../../shared/types'
+import HintPopup from './HintPopup'
 
 interface Props {
   task: Task
   onToggle: (task: Task) => void
+  onSaveHints?: (task: Task, hints: string[]) => void
   showProject?: boolean
   showDueBadge?: boolean
 }
@@ -23,7 +25,7 @@ function subtaskClass(num: string) {
   return 'subtask subtask-2'
 }
 
-export default function TaskRow({ task, onToggle, showProject, showDueBadge }: Props) {
+export default function TaskRow({ task, onToggle, onSaveHints, showProject, showDueBadge }: Props) {
   const badge = showDueBadge ? dueBadge(task.dueDate) : null
 
   return (
@@ -43,9 +45,10 @@ export default function TaskRow({ task, onToggle, showProject, showDueBadge }: P
       {badge && (
         <span className={`task-badge ${badge.cls}`}>{badge.text}</span>
       )}
-      {task.hints.length > 0 && (
-        <button className="hint-btn has-hints" title={task.hints.join('\n')}>ⓘ</button>
-      )}
+      <HintPopup
+        task={task}
+        onSave={hints => onSaveHints?.(task, hints)}
+      />
     </div>
   )
 }

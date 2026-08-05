@@ -14,7 +14,7 @@ declare global {
       addTask: (text: string) => Promise<ParseResult>
       loadConfig: () => Promise<unknown>
       saveConfig: (cfg: unknown) => Promise<void>
-      sendClaude: (msg: string) => Promise<string>
+      sendClaude: (msg: string) => Promise<{ message: string; data: ParseResult }>
       closeWindow: () => void
       collapse: (v: boolean) => void
       onTodosUpdated: (cb: (data: unknown) => void) => () => void
@@ -43,6 +43,11 @@ export default function App() {
     const result = task.isDone
       ? await window.api.setOpen(task.number, task.section)
       : await window.api.setDone(task.number, task.section)
+    setData(result)
+  }, [])
+
+  const handleSaveHints = useCallback(async (task: Task, hints: string[]) => {
+    const result = await window.api.setHints(task.number, task.section, hints)
     setData(result)
   }, [])
 
@@ -112,7 +117,7 @@ export default function App() {
               <>
                 <div className="section-header overdue">⚠ Überfällig ({data.overdue.length})</div>
                 {data.overdue.map(t => (
-                  <TaskRow key={t.number} task={t} onToggle={handleToggle} showDueBadge />
+                  <TaskRow key={t.number} task={t} onToggle={handleToggle} onSaveHints={handleSaveHints} showDueBadge />
                 ))}
               </>
             )}
@@ -122,7 +127,7 @@ export default function App() {
               <>
                 <div className="section-header heute">Heute</div>
                 {data.heute.map(t => (
-                  <TaskRow key={t.number + t.section} task={t} onToggle={handleToggle} showProject />
+                  <TaskRow key={t.number + t.section} task={t} onToggle={handleToggle} onSaveHints={handleSaveHints} showProject />
                 ))}
               </>
             )}
@@ -132,7 +137,7 @@ export default function App() {
               <>
                 <div className="section-header due-today">Fällig heute</div>
                 {data.dueToday.map(t => (
-                  <TaskRow key={t.number} task={t} onToggle={handleToggle} showDueBadge />
+                  <TaskRow key={t.number} task={t} onToggle={handleToggle} onSaveHints={handleSaveHints} showDueBadge />
                 ))}
               </>
             )}
@@ -142,7 +147,7 @@ export default function App() {
               <>
                 <div className="section-header due-week">Diese Woche fällig</div>
                 {data.dueThisWeek.map(t => (
-                  <TaskRow key={t.number} task={t} onToggle={handleToggle} showDueBadge />
+                  <TaskRow key={t.number} task={t} onToggle={handleToggle} onSaveHints={handleSaveHints} showDueBadge />
                 ))}
               </>
             )}
@@ -152,7 +157,7 @@ export default function App() {
               <>
                 <div className="section-header done">✓ Heute erledigt</div>
                 {data.doneToday.map(t => (
-                  <TaskRow key={t.number} task={t} onToggle={handleToggle} />
+                  <TaskRow key={t.number} task={t} onToggle={handleToggle} onSaveHints={handleSaveHints} />
                 ))}
               </>
             )}
@@ -164,13 +169,13 @@ export default function App() {
                   {noDueDateOpen ? '▾' : '▸'} Kein Datum ({data.noDueDate.length})
                 </div>
                 {noDueDateOpen && data.noDueDate.map(t => (
-                  <TaskRow key={t.number} task={t} onToggle={handleToggle} />
+                  <TaskRow key={t.number} task={t} onToggle={handleToggle} onSaveHints={handleSaveHints} />
                 ))}
               </>
             )}
           </div>
 
-          <ChatPanel onRefresh={load} />
+          <ChatPanel onResult={setData} />
         </>
       )}
     </div>
