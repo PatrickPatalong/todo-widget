@@ -130,6 +130,45 @@ export function setTaskOpen(filePath: string, taskNumber: string, taskSection = 
   writeLines(filePath, newLines)
 }
 
+// "On Hold" is a third status alongside Offen/Erledigt: just swap the status cell,
+// no date logic. The task stays visible but drops out of the active due-date buckets
+// and the progress denominator (see parser.ts isOnHold).
+export function setTaskHold(filePath: string, taskNumber: string, taskSection = ''): void {
+  const escaped = taskNumber.replace(/\./g, '\\.')
+  const re = new RegExp(`^\\| ${escaped} \\|`)
+  const lines = readLines(filePath)
+  let currentSection = ''
+
+  const newLines = lines.map(line => {
+    const sm = line.match(/^## (.+)/)
+    if (sm) { currentSection = sectionName(sm[1]); return line }
+    if (!re.test(line)) return line
+    if (taskSection && currentSection !== taskSection) return line
+
+    return line.replace(/\| Offen \|/, '| On Hold |').replace(/\| Open \|/, '| On Hold |')
+  })
+
+  writeLines(filePath, newLines)
+}
+
+export function setTaskResume(filePath: string, taskNumber: string, taskSection = ''): void {
+  const escaped = taskNumber.replace(/\./g, '\\.')
+  const re = new RegExp(`^\\| ${escaped} \\|`)
+  const lines = readLines(filePath)
+  let currentSection = ''
+
+  const newLines = lines.map(line => {
+    const sm = line.match(/^## (.+)/)
+    if (sm) { currentSection = sectionName(sm[1]); return line }
+    if (!re.test(line)) return line
+    if (taskSection && currentSection !== taskSection) return line
+
+    return line.replace(/\| On Hold \|/, '| Offen |')
+  })
+
+  writeLines(filePath, newLines)
+}
+
 export function setTaskHints(filePath: string, taskNumber: string, taskSection: string, hints: string[]): void {
   const escaped = taskNumber.replace(/\./g, '\\.')
   const re = new RegExp(`^\\| ${escaped} \\|`)
@@ -330,36 +369,85 @@ export function renameThema(filePath: string, oldName: string, newName: string):
   writeLines(filePath, lines)
 }
 
-export function journalToday(todosFilePath: string, dateOverride?: string): string {
-  const dateStr = dateOverride ?? today()
-  const [year, month] = dateStr.split('-')
-  const monthDir = path.join(JOURNAL_BASE, `${year}-${month}`)
-  const journalFile = path.join(monthDir, `${dateStr}.md`)
-
-  // Collect done-today tasks from todos.md
+// Collect the tasks marked done on `dateStr` from todos.md, one per line as
+// "- <text> [<section>]". Shared by the local journal fallback and the Morgan-backed
+// journal flow (index.ts). Strips the trailing "**Fällig: YYYY-MM-DD**" badge before
+// splitting — otherwise it becomes the last column and shifts status/done-date detection,
+// silently dropping every done task that carries a due date.
+export function collectDoneTasks(todosFilePath: string, dateStr: string): string[] {
   const lines = readLines(todosFilePath)
   const doneTasks: string[] = []
   let currentSection = ''
 
   for (const line of lines) {
     const sm = line.match(/^## (.+)/)
-    if (sm) { currentSection = sm[1].trim(); continue }
+    if (sm) { currentSection = sectionName(sm[1]); continue }
     if (!/^\|/.test(line)) continue
 
-    const cols = line.split('||')[0].split('|').map(c => c.trim()).filter(Boolean)
+    const mainPart = line.split('||')[0]
+      .replace(/\s*\*\*(?:Fällig|Due):\s*\d{4}-\d{2}-\d{2}\*\*\s*\|?\s*$/, '')
+      .trimEnd()
+    const cols = mainPart.split('|').map(c => c.trim()).filter(Boolean)
     if (cols.length < 3) continue
 
-    const statusCol = cols[cols.length - 2]
-    const doneDateCol = cols[cols.length - 1]
-    const isErledigt = /erledigt|done/i.test(statusCol)
-    const doneToday = doneDateCol === dateStr
+    // Status is the cell whose value reads as a done-marker; the done date is the
+    // YYYY-MM-DD cell that follows it. Scan rather than assuming fixed positions so
+    // both 4-column (project) and 5-column (Heute) rows work.
+    const statusIdx = cols.findIndex(c => /^(erledigt|done|closed|completed)$/i.test(c))
+    if (statusIdx < 0) continue
+    const doneDateCol = cols[statusIdx + 1] ?? ''
+    if (doneDateCol !== dateStr) continue
 
-    if (isErledigt && doneToday) {
-      const taskText = cols[1].replace(/^\↳\s*/, '').replace(/\*\*Fällig:.*?\*\*/, '').trim()
-      const section = currentSection
-      doneTasks.push(`- ${taskText} [${section}]`)
-    }
+    const taskText = cols[1].replace(/^\↳\s*/, '').trim()
+    doneTasks.push(`- ${taskText} [${currentSection}]`)
   }
+
+  return doneTasks
+}
+
+// Build the prompt handed to the Morgan agent (`claude -p --agent morgan`, cwd = the widget
+// project root — that's where Morgan's .claude/agents/morgan.md is auto-discovered). Because
+// the journal + goal files live in the SEPARATE Meetings workspace (not the cwd), every path
+// here is ABSOLUTE. Morgan reads the goal file itself and decides, PER TASK, which of the 3
+// weighted Performance goals each achievement contributes to — the categorization is
+// task-specific, never project-wide. `linkedHints` (from todo-widget.config.json's
+// ziele.linkedThemen) is passed only as a soft hint, not an authoritative mapping.
+export function buildMorganJournalPrompt(dateStr: string, doneTasks: string[], linkedHints: string): string {
+  const monthDir = path.join(JOURNAL_BASE, dateStr.slice(0, 7))
+  const journalFile = path.join(monthDir, `${dateStr}.md`)
+  // notes/00-Org/10-Goals/Goals 2026.md sits next to the journal/ tree in the Meetings root.
+  const goalsFile = path.join(JOURNAL_BASE, '..', 'notes', '00-Org', '10-Goals', 'Goals 2026.md')
+
+  const hintBlock = linkedHints.trim()
+    ? `\n\nOptionaler Kontext-Hinweis (Ziel↔Projekt-Verknüpfungen aus der Widget-Config, NUR als grober Anhaltspunkt — die eigentliche Zuordnung entscheidest du task-spezifisch):\n${linkedHints.trim()}`
+    : ''
+
+  return `Erstelle bzw. aktualisiere den Tages-Journal-Eintrag für ${dateStr} unter \`${journalFile}\` (absoluter Pfad).
+
+Heute (${dateStr}) erledigte Tasks (Format "- <Aufgabe> [<Projekt/Sektion>]"):
+${doneTasks.join('\n')}
+
+Aufgaben:
+1. Fülle den Block **Achievements:** mit genau diesen erledigten Tasks (als saubere Liste).
+2. Fülle den Block **Contribution Performance Goals**: ordne JEDE erledigte Task
+   TASK-SPEZIFISCH einem der 3 gewichteten Performance-Ziele aus \`${goalsFile}\` zu
+   (Goal 1 Drive SAP Services Portfolio 50%, Goal 2 Drive Innovation Adoption 15%,
+   Goal 3 Learning & Knowledge Sharing 35%). Die Zuordnung ist PRO TASK, NICHT pauschal pro Projekt —
+   dieselbe Projekt-Sektion kann Tasks für verschiedene Ziele enthalten. Gruppiere die Tasks unter dem
+   jeweiligen Ziel und begründe kurz, wo nicht offensichtlich.
+3. Lies die Datei zuerst, falls sie existiert, und aktualisiere die Blöcke (nicht überschreiben, was schon da ist).
+4. **Key Learnings** und **Decision made** NICHT ausfüllen — die bleiben manuell.
+
+Antworte am Ende mit einer kurzen Bestätigung (Datei-Pfad + Anzahl Tasks + Ziel-Verteilung).${hintBlock}`
+}
+
+export function journalToday(todosFilePath: string, dateOverride?: string): string {
+  const dateStr = dateOverride ?? today()
+  const [year, month] = dateStr.split('-')
+  const monthDir = path.join(JOURNAL_BASE, `${year}-${month}`)
+  const journalFile = path.join(monthDir, `${dateStr}.md`)
+
+  const doneTasks = collectDoneTasks(todosFilePath, dateStr)
 
   if (doneTasks.length === 0) {
     return 'Keine heute erledigten Tasks gefunden.'

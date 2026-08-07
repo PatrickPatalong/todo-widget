@@ -130,6 +130,7 @@ body {
 .section-header.heute    { color: #ff6b6b; }
 .section-header.due-today { color: #ffd93d; }
 .section-header.due-week  { color: #7b68ee; }
+.section-header.on-hold   { color: #f4b942; }
 .section-header.done      { color: #66bb6a; }
 .section-header.no-due    { color: #888; cursor: pointer; }
 
@@ -188,6 +189,21 @@ body {
 .task-badge.overdue { color: #ff4444; }
 .task-badge.today   { color: #ffd93d; }
 .task-badge.future  { color: #555; }
+
+/* On-Hold: visible but grayed out; excluded from progress denominator (see parser.ts). */
+.task-row.on-hold { opacity: 0.55; }
+.task-text.on-hold, .themen-task-text.on-hold { font-style: italic; }
+.task-badge.hold { background: rgba(255,180,60,0.18); color: #f4b942; }
+.hold-btn {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: #888;
+  font-size: 12px;
+  padding: 0 2px;
+  flex-shrink: 0;
+}
+.hold-btn:hover { color: #f4b942; }
 
 .hint-btn {
   background: transparent;
@@ -765,7 +781,7 @@ body {
 .hint-popup {
   position: absolute;
   right: 0;
-  top: 20px;
+  top: 14px;
   z-index: 100;
   background: rgba(30,30,30,0.97);
   border: 1px solid rgba(255,255,255,0.15);

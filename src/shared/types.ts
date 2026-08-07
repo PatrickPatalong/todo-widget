@@ -6,6 +6,7 @@ export interface Task {
   project: string
   isDone: boolean
   isDoneToday: boolean
+  isOnHold: boolean
   doneDate: string
   dueDate: string
   hints: string[]
@@ -26,6 +27,7 @@ export interface ParseResult {
   dueThisWeek: Task[]
   overdue: Task[]
   noDueDate: Task[]
+  onHold: Task[]
   doneToday: Task[]
   allTasks: Record<string, Task>
   themen: Thema[]
@@ -38,6 +40,7 @@ export interface WidgetConfig {
   height: number
   themenExpanded: boolean
   noDueDateExpanded: boolean
+  alwaysOnTop: boolean
 }
 
 export interface ThemaConfig {

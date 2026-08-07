@@ -1,6 +1,6 @@
 import * as fs from 'fs'
 import * as path from 'path'
-import { journalToday } from './actions'
+import { setTaskHold, setTaskResume } from './actions'
 import { localToday } from './date'
 
 const today = () => localToday()
@@ -122,22 +122,23 @@ export function parseCommand(filePath: string, input: string): CommandResult {
   const doneMatch = s.match(/^done\s+(\S+)/i)
   if (doneMatch) return { handled: false } // let caller handle via setTaskDone
 
-  // Journal: "journal for today" / "journal today" / "journal" / "journal 2026-08-05"
-  const journalMatch = s.match(/^journal(?:\s+(?:for\s+)?(.+))?$/i)
-  if (journalMatch) {
-    const arg = journalMatch[1]?.trim().toLowerCase()
-    let dateArg: string | undefined
-    if (!arg || arg === 'today') {
-      dateArg = undefined
-    } else if (arg === 'yesterday') {
-      const d = new Date(); d.setDate(d.getDate() - 1)
-      dateArg = localToday(d)
-    } else {
-      dateArg = arg
-    }
-    const message = journalToday(filePath, dateArg)
-    return { handled: true, message }
+  // Hold: "hold 240" — pause a task (Offen → On Hold)
+  const holdMatch = s.match(/^hold\s+(\S+)/i)
+  if (holdMatch) {
+    setTaskHold(filePath, holdMatch[1])
+    return { handled: true, message: `Task ${holdMatch[1]} auf On Hold gesetzt.` }
   }
+
+  // Resume: "resume 240" — reactivate a task (On Hold → Offen)
+  const resumeMatch = s.match(/^resume\s+(\S+)/i)
+  if (resumeMatch) {
+    setTaskResume(filePath, resumeMatch[1])
+    return { handled: true, message: `Task ${resumeMatch[1]} wieder aktiviert.` }
+  }
+
+  // NOTE: "journal ..." is handled asynchronously in index.ts (claude:send handler),
+  // because it delegates to the Morgan agent (claude -p --agent morgan) for task-specific
+  // goal categorization — which can't run inside this synchronous parser.
 
   return { handled: false }
 }
