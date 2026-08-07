@@ -1,7 +1,9 @@
 import * as fs from 'fs'
 import * as path from 'path'
+import { journalToday } from './actions'
+import { localToday } from './date'
 
-const today = () => new Date().toISOString().slice(0, 10)
+const today = () => localToday()
 
 interface CommandResult {
   handled: boolean
@@ -119,6 +121,23 @@ export function parseCommand(filePath: string, input: string): CommandResult {
   // Done: "done 240"
   const doneMatch = s.match(/^done\s+(\S+)/i)
   if (doneMatch) return { handled: false } // let caller handle via setTaskDone
+
+  // Journal: "journal for today" / "journal today" / "journal" / "journal 2026-08-05"
+  const journalMatch = s.match(/^journal(?:\s+(?:for\s+)?(.+))?$/i)
+  if (journalMatch) {
+    const arg = journalMatch[1]?.trim().toLowerCase()
+    let dateArg: string | undefined
+    if (!arg || arg === 'today') {
+      dateArg = undefined
+    } else if (arg === 'yesterday') {
+      const d = new Date(); d.setDate(d.getDate() - 1)
+      dateArg = localToday(d)
+    } else {
+      dateArg = arg
+    }
+    const message = journalToday(filePath, dateArg)
+    return { handled: true, message }
+  }
 
   return { handled: false }
 }

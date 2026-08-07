@@ -1,22 +1,49 @@
-import { app, BrowserWindow, ipcMain, screen } from 'electron'
+import { app, BrowserWindow, ipcMain, screen, dialog, powerMonitor, shell, clipboard } from 'electron'
 import * as path from 'path'
 import * as fs from 'fs'
 import { parseTodos } from './parser'
-import { setTaskDone, setTaskOpen, setTaskHints, addTask } from './actions'
+import { setTaskDone, setTaskOpen, setTaskHints, addTask, deleteTask, setDueDate, AddTaskOptions, addThema, deleteThema, renameThema, setThemaHints } from './actions'
 import { loadConfig, saveConfig } from './config'
+import { loadWorklog, addWorklogMinutes, setWorklogMinutes } from './worklog'
 import { spawnClaude } from './claude'
 import { parseCommand } from './commands'
+import { dataDir } from './paths'
+import { getAccessToken, setManualToken } from './graphAuth'
+import { createBlocker, BlockerInput } from './graphCalendar'
 
 const appRoot  = app.getAppPath()
-const todosPath = path.join(appRoot, 'todos.md')
+const todosPath = path.join(dataDir(), 'todos.md')
+const iconPath = path.join(appRoot, 'assets', 'icon.ico')
 let win: BrowserWindow | null = null
+
+// Group the taskbar entry as our own app (own icon/name, pinnable) instead of the
+// generic "Electron" grouping. Must match the shortcut's AppUserModelID.
+app.setAppUserModelId('com.patalong.todowidget')
+
+// True if the window rect overlaps a connected display by at least a grabbable margin,
+// so a stale position from an unplugged monitor doesn't hide the window off-screen.
+function isOnSomeDisplay(x: number, y: number, w: number, h: number): boolean {
+  const MARGIN = 80
+  return screen.getAllDisplays().some(d => {
+    const b = d.bounds
+    const overlapX = Math.min(x + w, b.x + b.width)  - Math.max(x, b.x)
+    const overlapY = Math.min(y + h, b.y + b.height) - Math.max(y, b.y)
+    return overlapX >= MARGIN && overlapY >= MARGIN
+  })
+}
 
 function createWindow() {
   const cfg = loadConfig()
   const { workArea } = screen.getPrimaryDisplay()
 
-  const left = cfg.left >= 0 ? cfg.left : workArea.x + workArea.width - 420
-  const top  = cfg.top  >= 0 ? cfg.top  : workArea.y + workArea.height - 620
+  const defaultLeft = workArea.x + workArea.width - 420
+  const defaultTop  = workArea.y + workArea.height - 620
+
+  // A saved position is only usable if the window would be visible on some connected
+  // display. Otherwise (e.g. a monitor was unplugged) fall back to the default corner.
+  const savedVisible = cfg.left >= 0 && cfg.top >= 0 && isOnSomeDisplay(cfg.left, cfg.top, cfg.width, cfg.height)
+  const left = savedVisible ? cfg.left : defaultLeft
+  const top  = savedVisible ? cfg.top  : defaultTop
 
   win = new BrowserWindow({
     x: left,
@@ -25,10 +52,12 @@ function createWindow() {
     height: cfg.height,
     minWidth: 300,
     minHeight: 60,
+    title: 'ToDo Widget',
+    icon: iconPath,
     frame: false,
     transparent: true,
     alwaysOnTop: true,
-    skipTaskbar: true,
+    skipTaskbar: false,
     resizable: true,
     webPreferences: {
       preload: path.join(appRoot, 'dist', 'main', 'main', 'preload.js'),
@@ -39,7 +68,6 @@ function createWindow() {
 
   if (process.env.NODE_ENV === 'development') {
     win.loadURL('http://localhost:5173')
-    win.webContents.openDevTools({ mode: 'detach' })
   } else {
     win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'))
   }
@@ -80,8 +108,20 @@ ipcMain.handle('todos:setHints', (_e, taskNumber: string, taskSection: string, h
   return parseTodos(content)
 })
 
-ipcMain.handle('todos:addTask', (_e, text: string) => {
-  addTask(todosPath, text)
+ipcMain.handle('todos:addTask', (_e, opts: AddTaskOptions) => {
+  addTask(todosPath, opts)
+  const content = fs.readFileSync(todosPath, 'utf-8')
+  return parseTodos(content)
+})
+
+ipcMain.handle('todos:deleteTask', (_e, taskNumber: string) => {
+  deleteTask(todosPath, taskNumber)
+  const content = fs.readFileSync(todosPath, 'utf-8')
+  return parseTodos(content)
+})
+
+ipcMain.handle('todos:setDueDate', (_e, taskNumber: string, dateStr: string) => {
+  setDueDate(todosPath, taskNumber, dateStr)
   const content = fs.readFileSync(todosPath, 'utf-8')
   return parseTodos(content)
 })
@@ -89,6 +129,107 @@ ipcMain.handle('todos:addTask', (_e, text: string) => {
 ipcMain.handle('config:load', () => loadConfig())
 
 ipcMain.handle('config:save', (_e, cfg) => saveConfig(cfg))
+
+ipcMain.handle('worklog:load', () => loadWorklog())
+
+ipcMain.handle('worklog:addMinutes', (_e, date: string, minutes: number) => addWorklogMinutes(date, minutes))
+
+ipcMain.handle('worklog:setMinutes', (_e, date: string, minutes: number) => setWorklogMinutes(date, minutes))
+
+ipcMain.handle('themen:add', (_e, thema, projekt) => {
+  addThema(todosPath, thema, projekt)
+  const content = fs.readFileSync(todosPath, 'utf-8')
+  return parseTodos(content)
+})
+
+ipcMain.handle('themen:delete', (_e, thema) => {
+  deleteThema(todosPath, thema)
+  const content = fs.readFileSync(todosPath, 'utf-8')
+  return parseTodos(content)
+})
+
+ipcMain.handle('themen:rename', (_e, oldName, newName) => {
+  renameThema(todosPath, oldName, newName)
+  const content = fs.readFileSync(todosPath, 'utf-8')
+  return parseTodos(content)
+})
+
+ipcMain.handle('themen:setHints', (_e, projekt: string, hints: string[]) => {
+  setThemaHints(todosPath, projekt, hints)
+  const content = fs.readFileSync(todosPath, 'utf-8')
+  return parseTodos(content)
+})
+
+ipcMain.handle('dialog:openFile', async (_e, filters) => {
+  const result = await dialog.showOpenDialog({ properties: ['openFile'], filters })
+  return result.canceled ? null : result.filePaths[0]
+})
+
+ipcMain.handle('dialog:saveFile', async (_e, defaultPath, filters) => {
+  const result = await dialog.showSaveDialog({ defaultPath, filters })
+  return result.canceled ? null : result.filePath
+})
+
+ipcMain.handle('excel:parse', (_e, filePath) => {
+  try {
+    const XLSX = require('xlsx')
+
+    // Template generation
+    if (typeof filePath === 'string' && filePath.startsWith('__generate_template__:')) {
+      const savePath = filePath.slice('__generate_template__:'.length)
+      const wb = XLSX.utils.book_new()
+      const wsData = [
+        ['Name', 'System', 'Gewichtung', 'Notizen'],
+        ['Beispielziel 1', 'Performance', 50, 'Notiz hier eintragen'],
+        ['Beispielziel 2', 'T2', 0, ''],
+        ['Eigenes Ziel', 'Custom', 0, 'Eigene Beschreibung'],
+      ]
+      const ws = XLSX.utils.aoa_to_sheet(wsData)
+      XLSX.utils.book_append_sheet(wb, ws, 'Ziele')
+      XLSX.writeFile(wb, savePath)
+      return { ok: true, rows: [] }
+    }
+
+    const wb = XLSX.readFile(filePath)
+
+    // Collect all sheets as raw text for LLM analysis
+    const sheetDumps: string[] = wb.SheetNames.map((name: string) => {
+      const ws = wb.Sheets[name]
+      const rows: Record<string, unknown>[] = XLSX.utils.sheet_to_json(ws, { defval: '', header: 1 })
+      const preview = rows.slice(0, 30).map((r: unknown) => JSON.stringify(r)).join('\n')
+      return `Sheet "${name}":\n${preview}`
+    })
+
+    // Try simple column-based parsing first (matches our template format)
+    const firstSheetRows: Record<string, unknown>[] = XLSX.utils.sheet_to_json(
+      wb.Sheets[wb.SheetNames[0]], { defval: '' }
+    )
+    const firstKey = firstSheetRows.length > 0 ? Object.keys(firstSheetRows[0])[0] : ''
+    const hasStandardCols = firstSheetRows.length > 0 && (
+      Object.keys(firstSheetRows[0]).some(k => /name|bezeichnung|ziel|titel/i.test(k))
+    )
+
+    if (hasStandardCols) {
+      // Standard template format — return raw rows for client-side mapping
+      return { ok: true, rows: firstSheetRows, format: 'standard' }
+    }
+
+    // Complex format — return all sheet data as text for LLM analysis in renderer
+    return {
+      ok: true,
+      rows: [],
+      format: 'complex',
+      sheetDumps,
+      sheetNames: wb.SheetNames,
+      rawSheets: wb.SheetNames.map((name: string) => ({
+        name,
+        rows: XLSX.utils.sheet_to_json(wb.Sheets[name], { defval: '', header: 1 })
+      }))
+    }
+  } catch (err) {
+    return { ok: false, error: String(err) }
+  }
+})
 
 ipcMain.handle('claude:send', async (_e, message: string) => {
   // Try local command parser first — instant response
@@ -101,6 +242,27 @@ ipcMain.handle('claude:send', async (_e, message: string) => {
   const reply = await spawnClaude(message)
   const content = fs.readFileSync(todosPath, 'utf-8')
   return { message: reply, data: parseTodos(content) }
+})
+
+ipcMain.handle('calendar:createBlocker', async (_e, input: BlockerInput) => {
+  try {
+    const token = await getAccessToken(info => {
+      // Comfort: copy the code to the clipboard and open the login page so the
+      // user only has to paste (Ctrl+V) instead of typing the code.
+      if (info.userCode) clipboard.writeText(info.userCode)
+      if (info.verificationUri) shell.openExternal(info.verificationUri)
+      win?.webContents.send('calendar:deviceCode', info)
+    })
+    const ev = await createBlocker(token, input)
+    return { ok: true, id: ev.id, webLink: ev.webLink }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  }
+})
+
+ipcMain.handle('calendar:setManualToken', (_e, token: string) => {
+  try { setManualToken(token); return { ok: true } }
+  catch (err) { return { ok: false, error: err instanceof Error ? err.message : String(err) } }
 })
 
 ipcMain.on('window:close', () => win?.close())
@@ -120,5 +282,10 @@ fs.watch(todosPath, () => {
   } catch {}
 })
 
-app.whenReady().then(createWindow)
+app.whenReady().then(() => {
+  createWindow()
+  // Kurz bevor der PC in den Standby geht: laufende Timer im Renderer buchen,
+  // damit die Session-Zeit nicht verloren geht, wenn der Prozess suspendiert wird.
+  powerMonitor.on('suspend', () => win?.webContents.send('power:suspend'))
+})
 app.on('window-all-closed', () => app.quit())

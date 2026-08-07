@@ -8,6 +8,22 @@
     "build": "tsc -p tsconfig.main.json && vite build",
     "dist": "npm run build && electron-builder"
   },
+  "build": {
+    "appId": "com.patalong.todowidget",
+    "productName": "ToDo Widget",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**",
+      "assets/**",
+      "package.json"
+    ],
+    "win": {
+      "target": "dir",
+      "icon": "assets/icon.ico"
+    }
+  },
   "keywords": [],
   "author": "",
   "license": "ISC",
@@ -25,6 +41,7 @@
   },
   "dependencies": {
     "react": "^19.2.8",
-    "react-dom": "^19.2.8"
+    "react-dom": "^19.2.8",
+    "xlsx": "^0.18.5"
   }
 }

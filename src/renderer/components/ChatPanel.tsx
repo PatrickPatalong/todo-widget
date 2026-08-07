@@ -1,16 +1,22 @@
-import React, { useState, useRef, useCallback } from 'react'
+import React, { useState, useRef, useCallback, useImperativeHandle, forwardRef } from 'react'
 import type { ParseResult } from '../../shared/types'
 
 interface Props {
   onResult: (data: ParseResult) => void
 }
 
-export default function ChatPanel({ onResult }: Props) {
+export interface ChatPanelHandle {
+  focus: () => void
+}
+
+const ChatPanel = forwardRef<ChatPanelHandle, Props>(({ onResult }, ref) => {
   const [input, setInput]       = useState('')
   const [status, setStatus]     = useState('')
   const [response, setResponse] = useState('')
   const [loading, setLoading]   = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+
+  useImperativeHandle(ref, () => ({ focus: () => inputRef.current?.focus() }))
 
   const send = useCallback(async () => {
     const msg = input.trim()
@@ -56,4 +62,6 @@ export default function ChatPanel({ onResult }: Props) {
       )}
     </div>
   )
-}
+})
+
+export default ChatPanel

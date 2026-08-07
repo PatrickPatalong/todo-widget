@@ -1,6 +1,8 @@
 node_modules/
 dist/
 release/
+.env
 *.config.json
 todos.md
 todo-widget-thema-hints.json
+worklog.json

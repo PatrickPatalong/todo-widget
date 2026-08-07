@@ -1,6 +1,5 @@
 import { Task, ParseResult, Thema } from '../shared/types'
-
-const today = new Date().toISOString().slice(0, 10)
+import { localToday } from './date'
 
 function taskSortKey(num: string): number {
   const parts = num.split('.')
@@ -16,11 +15,12 @@ function taskSortKey(num: string): number {
 function endOfWeek(): string {
   const d = new Date()
   d.setDate(d.getDate() + 7)
-  return d.toISOString().slice(0, 10)
+  return localToday(d)
 }
 
 export function parseTodos(content: string): ParseResult {
   const lines = content.split(/\r?\n/)
+  const today = localToday()
   const weekEnd = endOfWeek()
 
   const heute: Task[] = []
@@ -36,7 +36,8 @@ export function parseTodos(content: string): ParseResult {
   for (const line of lines) {
     const sectionMatch = line.match(/^## (.+)/)
     if (sectionMatch) {
-      currentSection = sectionMatch[1].trim()
+      // A section heading may carry theme-level hints after "||": "## BWB || Budgethinweis: X"
+      currentSection = sectionMatch[1].split('||')[0].trim()
       continue
     }
 
@@ -133,6 +134,16 @@ function parseThemen(content: string, allTasks: Record<string, Task>): Thema[] {
   const themen: Thema[] = []
   let inThemen = false
 
+  // Collect theme-level hints from section headings: "## BWB || hintA | hintB"
+  const sectionHints: Record<string, string[]> = {}
+  for (const line of lines) {
+    const hm = line.match(/^## (.+?)\s*\|\|\s*(.+)$/)
+    if (hm) {
+      const name = hm[1].trim()
+      sectionHints[name] = hm[2].split('|').map(h => h.trim()).filter(Boolean)
+    }
+  }
+
   for (const line of lines) {
     if (/^## Themen/.test(line)) { inThemen = true; continue }
     if (inThemen && /^## /.test(line)) break
@@ -149,7 +160,7 @@ function parseThemen(content: string, allTasks: Record<string, Task>): Thema[] {
       .sort((a, b) => taskSortKey(a.number) - taskSortKey(b.number))
     const openCount = tasks.filter(t => !t.isDone).length
 
-    themen.push({ thema, projekt, openCount, tasks })
+    themen.push({ thema, projekt, openCount, tasks, hints: sectionHints[projekt] ?? [] })
   }
 
   return themen
