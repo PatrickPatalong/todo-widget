@@ -12,6 +12,7 @@ $configFile = Join-Path $widgetRoot "todo-widget.config.json"
 . "$scriptDir\todo-widget-parser.ps1"
 . "$scriptDir\todo-widget-actions.ps1"
 . "$scriptDir\todo-widget-ui.ps1"
+. "$scriptDir\todo-widget-settings.ps1"
 
 $script:cfg = Load-Config
 
@@ -40,14 +41,23 @@ $xaml = @"
 
             <!-- Header (fixed) -->
             <Grid Grid.Row="0" Margin="0,0,0,12">
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Left">
                     <Button Content="_" Background="Transparent" Foreground="#99FFFFFF"
                             BorderThickness="0" FontSize="14" Cursor="Hand"
                             Name="CollapseBtn" Padding="4,0" Margin="0,0,8,0"/>
                     <TextBlock Text="Today's ToDos" FontSize="16" FontWeight="Bold"
                                Foreground="White" VerticalAlignment="Center"/>
                 </StackPanel>
-                <Button Content="X" HorizontalAlignment="Right"
+                <Button Grid.Column="1" Content="&#x2699;"
+                        Background="Transparent" Foreground="#AAAAAA"
+                        BorderThickness="0" FontSize="16" Cursor="Hand"
+                        Name="SettingsBtn" Padding="6,0"/>
+                <Button Grid.Column="2" Content="X"
                         Background="Transparent" Foreground="#99FFFFFF"
                         BorderThickness="0" FontSize="14" Cursor="Hand"
                         Name="CloseBtn" Padding="4,0"/>
@@ -184,6 +194,7 @@ $reader = [System.Xml.XmlReader]::Create([System.IO.StringReader]::new($xaml))
 $window = [System.Windows.Markup.XamlReader]::Load($reader)
 
 $closeBtn         = $window.FindName("CloseBtn")
+$settingsBtn      = $window.FindName("SettingsBtn")
 $collapseBtn      = $window.FindName("CollapseBtn")
 $contentPanel     = $window.FindName("ContentPanel")
 $heutePanel       = $window.FindName("HeutePanel")
@@ -267,6 +278,7 @@ $window.Add_MouseLeftButtonDown({ $window.DragMove() })
 
 # ─── Close button ─────────────────────────────────────────────────────────────
 $closeBtn.Add_Click({ $window.Close() })
+$settingsBtn.Add_Click({ Open-SettingsPanel -Parent $window })
 
 # ─── Collapse / expand ────────────────────────────────────────────────────────
 $script:savedHeight = $window.Height

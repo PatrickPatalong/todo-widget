@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react'
 import type { Task } from '../../shared/types'
 
-const HINT_TYPES = ['TaskType', 'Budgethinweis', 'Projektplanung']
+const HINT_TYPES = ['TaskType', 'Budgethinweis', 'Projektplanung', 'Zeitraum']
 
 interface Props {
   task: Task
@@ -14,11 +14,23 @@ function parseHint(hint: string): { type: string; text: string } {
   return { type: HINT_TYPES[0], text: hint.trim() }
 }
 
+// A Zeitraum hint stores its value as "YYYY-MM-DD - YYYY-MM-DD" in row.text.
+function parseInterval(text: string): { von: string; bis: string } {
+  const m = text.match(/(\d{4}-\d{2}-\d{2})?\s*-\s*(\d{4}-\d{2}-\d{2})?/)
+  return { von: m?.[1] ?? '', bis: m?.[2] ?? '' }
+}
+function formatInterval(von: string, bis: string): string {
+  return `${von} - ${bis}`
+}
+
 export default function HintPopup({ task, onSave }: Props) {
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(false)
-  const [rows, setRows] = useState<{ type: string; text: string }[]>([])
+  const [rows, setRows] = useState<{ id: number; type: string; text: string }[]>([])
+  const nextId = useRef(0)
   const popupRef = useRef<HTMLDivElement>(null)
+
+  const makeRow = (type: string, text: string) => ({ id: nextId.current++, type, text })
 
   const hasHints = task.hints.length > 0
 
@@ -47,8 +59,8 @@ export default function HintPopup({ task, onSave }: Props) {
   const handleDoubleClick = (e: React.MouseEvent) => {
     e.stopPropagation()
     setRows(task.hints.length > 0
-      ? task.hints.map(parseHint)
-      : [{ type: HINT_TYPES[0], text: '' }]
+      ? task.hints.map(h => { const p = parseHint(h); return makeRow(p.type, p.text) })
+      : [makeRow(HINT_TYPES[0], '')]
     )
     setEditing(true)
     setOpen(true)
@@ -63,9 +75,10 @@ export default function HintPopup({ task, onSave }: Props) {
     setOpen(false)
   }
 
-  const updateRow = (i: number, field: 'type' | 'text', val: string) => {
-    setRows(prev => prev.map((r, idx) => idx === i ? { ...r, [field]: val } : r))
+  const updateRow = (id: number, field: 'type' | 'text', val: string) => {
+    setRows(prev => prev.map(r => r.id === id ? { ...r, [field]: val } : r))
   }
+  const removeRow = (id: number) => setRows(prev => prev.filter(r => r.id !== id))
 
   return (
     <div className="hint-wrap" ref={popupRef}>
@@ -93,29 +106,47 @@ export default function HintPopup({ task, onSave }: Props) {
             <>
               <div className="hint-popup-title">Hints bearbeiten</div>
               {rows.map((row, i) => (
-                <div key={i} className="hint-row">
+                <div key={row.id} className="hint-row">
                   <select
                     className="hint-select"
                     value={row.type}
-                    onChange={e => updateRow(i, 'type', e.target.value)}
+                    onChange={e => updateRow(row.id, 'type', e.target.value)}
                   >
                     {HINT_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
                   </select>
-                  <input
-                    className="hint-input"
-                    value={row.text}
-                    onChange={e => updateRow(i, 'text', e.target.value)}
-                    placeholder="Hinweis..."
-                    autoFocus={i === rows.length - 1}
-                  />
+                  {row.type === 'Zeitraum' ? (
+                    (() => {
+                      const { von, bis } = parseInterval(row.text)
+                      return (
+                        <div className="hint-interval-inputs">
+                          <input
+                            className="hint-input" type="date" value={von}
+                            onChange={e => updateRow(row.id, 'text', formatInterval(e.target.value, bis))}
+                          />
+                          <input
+                            className="hint-input" type="date" value={bis}
+                            onChange={e => updateRow(row.id, 'text', formatInterval(von, e.target.value))}
+                          />
+                        </div>
+                      )
+                    })()
+                  ) : (
+                    <input
+                      className="hint-input"
+                      value={row.text}
+                      onChange={e => updateRow(row.id, 'text', e.target.value)}
+                      placeholder="Hinweis..."
+                      autoFocus={i === rows.length - 1}
+                    />
+                  )}
                   <button
                     className="hint-del-btn"
-                    onClick={() => setRows(prev => prev.filter((_, idx) => idx !== i))}
+                    onClick={() => removeRow(row.id)}
                   >✕</button>
                 </div>
               ))}
               <div className="hint-popup-actions">
-                <button className="hint-add-btn" onClick={() => setRows(prev => [...prev, { type: HINT_TYPES[0], text: '' }])}>
+                <button className="hint-add-btn" onClick={() => setRows(prev => [...prev, makeRow(HINT_TYPES[0], '')])}>
                   + Zeile
                 </button>
                 <button className="hint-save-btn" onClick={handleSave}>Speichern</button>

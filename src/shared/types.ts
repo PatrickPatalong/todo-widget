@@ -17,6 +17,7 @@ export interface Thema {
   projekt: string
   openCount: number
   tasks: Task[]
+  hints: string[]
 }
 
 export interface ParseResult {
@@ -39,6 +40,33 @@ export interface WidgetConfig {
   noDueDateExpanded: boolean
 }
 
+export interface ThemaConfig {
+  visible: boolean
+  color: string
+}
+
+export interface ZielEntry {
+  id: string
+  system: 'Performance' | 'T2' | 'Custom'
+  name: string
+  weight: number
+  linkedThemen: string[]
+  notes: string
+}
+
+export interface ExcelRow {
+  name: string
+  system: 'Performance' | 'T2' | 'Custom' | 'Skip'
+  weight: number
+  notes: string
+}
+
+export interface FullWidgetConfig extends WidgetConfig {
+  accentColor: string
+  themenConfig: Record<string, ThemaConfig>
+  ziele: ZielEntry[]
+}
+
 export type IpcChannel =
   | 'todos:load'
   | 'todos:setDone'
@@ -49,3 +77,9 @@ export type IpcChannel =
   | 'claude:send'
   | 'window:close'
   | 'window:collapse'
+  | 'themen:add'
+  | 'themen:delete'
+  | 'themen:rename'
+  | 'dialog:openFile'
+  | 'dialog:saveFile'
+  | 'excel:parse'
