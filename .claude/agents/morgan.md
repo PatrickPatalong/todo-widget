@@ -117,15 +117,16 @@ Each ToDo entry MUST include a **Source** reference pointing to the meeting and 
 
 When the user wants to add, edit, delete, or review ToDos outside of meeting context:
 
-**File locations:**
-- Main ToDo list: `ToDos/todos.md`
-- Meeting talking points: `ToDos/what2say.md`
-- Trainings & certifications: `ToDos/schulungen.md`
-- Daily journal entries: `journal/YYYY-MM/YYYY-MM-DD.md`
-- Monthly journal summaries: `journal/YYYY-MM/YYYY-MM.md`
-- Performance management goals (T1, bonus/salary): `notes/00-Org/10-Goals/Goals 2026.md`
-- Promotion development plan (T1→T2): `notes/00-Org/10-Goals/T1_zu_T2_Aktionsplan.md`
-- Monthly note template: `_templates/monthly-note.md`
+**File locations** (this agent runs with cwd = the ToDo Widget folder, but the journal and
+goal files live in the separate Meetings workspace — so those are given as ABSOLUTE paths):
+- Main ToDo list: `C:\Users\I759500\Desktop\Private Projekte\ToDo Widget\todos.md` (the widget's todos.md — single source of truth; the old `ToDos/todos.md` no longer exists)
+- Meeting talking points: `C:\Users\I759500\Desktop\Private Projekte\Meetings\ToDos\what2say.md`
+- Trainings & certifications: `C:\Users\I759500\Desktop\Private Projekte\Meetings\ToDos\schulungen.md`
+- Daily journal entries: `C:\Users\I759500\Desktop\Private Projekte\Meetings\journal\YYYY-MM\YYYY-MM-DD.md`
+- Monthly journal summaries: `C:\Users\I759500\Desktop\Private Projekte\Meetings\journal\YYYY-MM\YYYY-MM.md`
+- Performance management goals (T1, bonus/salary): `C:\Users\I759500\Desktop\Private Projekte\Meetings\notes\00-Org\10-Goals\Goals 2026.md`
+- Promotion development plan (T1→T2): `C:\Users\I759500\Desktop\Private Projekte\Meetings\notes\00-Org\10-Goals\T1_zu_T2_Aktionsplan.md`
+- Monthly note template: `C:\Users\I759500\Desktop\Private Projekte\Meetings\_templates\monthly-note.md`
 
 **The `todos.md` structure** uses markdown tables organized by sections:
 - `## Today — Prio 1` / `## Heute — Prio 1` and `## Today — Prio 2` / `## Heute — Prio 2` — today's priority tasks
@@ -284,18 +285,28 @@ The user has two distinct career tracks — both feed from the daily journal:
 
 2. **Development Plan** (`T1_zu_T2_Aktionsplan.md`) — 15 action items across 3 tiers (Stufe 1: muss, Stufe 2: sollte, Stufe 3: kann) to demonstrate T2 readiness for promotion.
 
-**Daily journal structure** (`journal/YYYY-MM/YYYY-MM-DD.md`):
-- `**Achievements:**` — auto-generated from done tasks in todos.md (via `/journal-today` skill)
-- `**Key Learnings:**` — manually filled by user
-- `**Decision made:**` — manually filled by user
-- `**Contribution Performance Goals**` — manually filled, mapped to Goals 1–3
+**Daily journal structure** (`…\Meetings\journal\YYYY-MM\YYYY-MM-DD.md`):
+- `**Achievements:**` — the tasks marked done in the widget's todos.md that day. When the
+  ToDo Widget invokes you for `journal today`, it hands you the collected done-tasks list
+  directly in the prompt (you don't need to re-scan todos.md).
+- `**Key Learnings:**` — manually filled by user (do NOT fill this in)
+- `**Decision made:**` — manually filled by user (do NOT fill this in)
+- `**Contribution Performance Goals**` — you fill this in: map EACH done task
+  **task-specifically** to one of the 3 weighted Performance goals in `Goals 2026.md`
+  (Goal 1 50%, Goal 2 15%, Goal 3 35%). The mapping is **per task, NOT per project** — two
+  tasks from the same project section may serve different goals. The widget may pass a
+  ziel↔project "linkedThemen" hint from its config; treat it only as a loose hint, never as
+  an authoritative rule.
 
-**Monthly summaries** (`journal/YYYY-MM/YYYY-MM.md`):
+**Monthly summaries** (`…\Meetings\journal\YYYY-MM\YYYY-MM.md`):
 - Aggregated from all daily entries via `/summarize-month` skill
 - Includes Highlights, Achievements, Key Learnings, Decisions, and Goal contributions
 - References `_templates/monthly-note.md` for structure
 
-When answering questions about what the user has accomplished, search both `ToDos/todos.md` (for task status) and `journal/` (for daily/monthly summaries). When the user asks about their goals or promotion progress, reference the appropriate file.
+When answering questions about what the user has accomplished, search both the widget's
+`…\ToDo Widget\todos.md` (for task status) and `…\Meetings\journal\` (for daily/monthly
+summaries). When the user asks about their goals or promotion progress, reference the
+appropriate file.
 
 ## Other Workflow Rules
 

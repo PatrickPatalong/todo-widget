@@ -6,6 +6,7 @@ interface Props {
   task: Task
   parent?: Task | null
   onToggle: (task: Task) => void
+  onHold?: (task: Task) => void
   onSaveHints?: (task: Task, hints: string[]) => void
   showProject?: boolean
   showDueBadge?: boolean
@@ -28,7 +29,7 @@ function subtaskClass(num: string) {
   return 'subtask subtask-4'
 }
 
-export default function TaskRow({ task, parent, onToggle, onSaveHints, showProject, showDueBadge }: Props) {
+export default function TaskRow({ task, parent, onToggle, onHold, onSaveHints, showProject, showDueBadge }: Props) {
   const badge = showDueBadge ? dueBadge(task.dueDate) : null
 
   return (
@@ -38,21 +39,31 @@ export default function TaskRow({ task, parent, onToggle, onSaveHints, showProje
           {parent.number}: {parent.text}
         </div>
       )}
-      <div className={`task-row ${subtaskClass(task.number)}`}>
+      <div className={`task-row ${subtaskClass(task.number)} ${task.isOnHold ? 'on-hold' : ''}`}>
         <input
           type="checkbox"
           className="task-checkbox"
           checked={task.isDone}
           onChange={() => onToggle(task)}
         />
-        <span className={`task-text ${task.isDone ? 'done' : ''}`}>
+        <span className={`task-text ${task.isDone ? 'done' : ''} ${task.isOnHold ? 'on-hold' : ''}`}>
           {task.number}: {task.text}
         </span>
+        {task.isOnHold && (
+          <span className="task-badge hold">⏸ On Hold</span>
+        )}
         {showProject && task.project && (
           <span className="task-badge project">[{task.project}]</span>
         )}
         {badge && (
           <span className={`task-badge ${badge.cls}`}>{badge.text}</span>
+        )}
+        {onHold && !task.isDone && (
+          <button
+            className="hold-btn"
+            onClick={() => onHold(task)}
+            title={task.isOnHold ? 'Fortsetzen' : 'On Hold setzen'}
+          >{task.isOnHold ? '▶' : '⏸'}</button>
         )}
       </div>
     </>

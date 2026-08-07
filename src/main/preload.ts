@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('api', {
   loadTodos:   ()                                              => ipcRenderer.invoke('todos:load'),
   setDone:     (num: string, section: string)                 => ipcRenderer.invoke('todos:setDone', num, section),
   setOpen:     (num: string, section: string)                 => ipcRenderer.invoke('todos:setOpen', num, section),
+  setHold:     (num: string, section: string)                 => ipcRenderer.invoke('todos:setHold', num, section),
+  setResume:   (num: string, section: string)                 => ipcRenderer.invoke('todos:setResume', num, section),
   setHints:    (num: string, section: string, hints: string[]) => ipcRenderer.invoke('todos:setHints', num, section, hints),
   addTask:     (opts: { text: string; project?: string; subtaskOf?: string; dueDate?: string; section?: string }) => ipcRenderer.invoke('todos:addTask', opts),
   deleteTask:  (taskNumber: string)                                                              => ipcRenderer.invoke('todos:deleteTask', taskNumber),

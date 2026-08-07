@@ -16,6 +16,8 @@ declare global {
       loadTodos: () => Promise<ParseResult>
       setDone: (num: string, section: string) => Promise<ParseResult>
       setOpen: (num: string, section: string) => Promise<ParseResult>
+      setHold: (num: string, section: string) => Promise<ParseResult>
+      setResume: (num: string, section: string) => Promise<ParseResult>
       setHints: (num: string, section: string, hints: string[]) => Promise<ParseResult>
       addTask: (opts: { text: string; project?: string; subtaskOf?: string; dueDate?: string; section?: string }) => Promise<ParseResult>
       deleteTask: (taskNumber: string) => Promise<ParseResult>
@@ -137,6 +139,14 @@ export default function App() {
     setData(result)
   }, [])
 
+  // Pause/resume a task: On Hold ↔ Offen. Toggles based on current state.
+  const handleHold = useCallback(async (task: Task) => {
+    const result = task.isOnHold
+      ? await window.api.setResume(task.number, task.section)
+      : await window.api.setHold(task.number, task.section)
+    setData(result)
+  }, [])
+
   // ── Zeiterfassung pro Thema (nur ein Timer aktiv) ──
   // Live tick while any timer (theme or workday) runs, so elapsed displays update.
   useEffect(() => {
@@ -238,9 +248,9 @@ export default function App() {
     window.api.collapse(next)
   }
 
-  const openHeute    = data?.heute.filter(t => !t.isDone).length ?? 0
-  const openDueToday = data?.dueToday.filter(t => !t.isDone).length ?? 0
-  const openOverdue  = data?.overdue.filter(t => !t.isDone).length ?? 0
+  const openHeute    = data?.heute.filter(t => !t.isDone && !t.isOnHold).length ?? 0
+  const openDueToday = data?.dueToday.filter(t => !t.isDone && !t.isOnHold).length ?? 0
+  const openOverdue  = data?.overdue.filter(t => !t.isDone && !t.isOnHold).length ?? 0
   const doneCount    = data?.doneToday.length ?? 0
   const totalToday   = openHeute + openDueToday + openOverdue + doneCount
   const progress     = totalToday > 0 ? (doneCount / totalToday) * 100 : 0
@@ -405,7 +415,7 @@ export default function App() {
               <>
                 <div className="section-header overdue">⚠ Überfällig ({list.length})</div>
                 {list.map((t, i) => (
-                  <TaskRow key={t.number} task={t} parent={parentToShow(list, i)} onToggle={handleToggle} onSaveHints={handleSaveHints} showDueBadge />
+                  <TaskRow key={t.number} task={t} parent={parentToShow(list, i)} onToggle={handleToggle} onHold={handleHold} onSaveHints={handleSaveHints} showDueBadge />
                 ))}
               </>
             )})()}
@@ -415,7 +425,7 @@ export default function App() {
               <>
                 <div className="section-header heute">Heute</div>
                 {list.map((t, i) => (
-                  <TaskRow key={t.number + t.section} task={t} parent={parentToShow(list, i)} onToggle={handleToggle} onSaveHints={handleSaveHints} showProject />
+                  <TaskRow key={t.number + t.section} task={t} parent={parentToShow(list, i)} onToggle={handleToggle} onHold={handleHold} onSaveHints={handleSaveHints} showProject />
                 ))}
               </>
             )})()}
@@ -425,7 +435,17 @@ export default function App() {
               <>
                 <div className="section-header due-today">Fällig heute</div>
                 {list.map((t, i) => (
-                  <TaskRow key={t.number} task={t} parent={parentToShow(list, i)} onToggle={handleToggle} onSaveHints={handleSaveHints} showDueBadge />
+                  <TaskRow key={t.number} task={t} parent={parentToShow(list, i)} onToggle={handleToggle} onHold={handleHold} onSaveHints={handleSaveHints} showDueBadge />
+                ))}
+              </>
+            )})()}
+
+            {/* On Hold */}
+            {(() => { const list = f(data?.onHold); return list.length > 0 && (
+              <>
+                <div className="section-header on-hold">⏸ On Hold ({list.length})</div>
+                {list.map((t, i) => (
+                  <TaskRow key={t.number} task={t} parent={parentToShow(list, i)} onToggle={handleToggle} onHold={handleHold} onSaveHints={handleSaveHints} showDueBadge showProject />
                 ))}
               </>
             )})()}
@@ -435,7 +455,7 @@ export default function App() {
               <>
                 <div className="section-header due-week">Diese Woche fällig</div>
                 {list.map((t, i) => (
-                  <TaskRow key={t.number} task={t} parent={parentToShow(list, i)} onToggle={handleToggle} onSaveHints={handleSaveHints} showDueBadge />
+                  <TaskRow key={t.number} task={t} parent={parentToShow(list, i)} onToggle={handleToggle} onHold={handleHold} onSaveHints={handleSaveHints} showDueBadge />
                 ))}
               </>
             )})()}
@@ -457,7 +477,7 @@ export default function App() {
                   {noDueDateOpen ? '▾' : '▸'} Kein Datum ({list.length})
                 </div>
                 {noDueDateOpen && list.map((t, i) => (
-                  <TaskRow key={t.number} task={t} parent={parentToShow(list, i)} onToggle={handleToggle} onSaveHints={handleSaveHints} />
+                  <TaskRow key={t.number} task={t} parent={parentToShow(list, i)} onToggle={handleToggle} onHold={handleHold} onSaveHints={handleSaveHints} />
                 ))}
               </>
             )})()}

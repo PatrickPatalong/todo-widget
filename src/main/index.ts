@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, screen, dialog, powerMonitor, shell, clipb
 import * as path from 'path'
 import * as fs from 'fs'
 import { parseTodos } from './parser'
-import { setTaskDone, setTaskOpen, setTaskHints, addTask, deleteTask, setDueDate, AddTaskOptions, addThema, deleteThema, renameThema, setThemaHints } from './actions'
+import { setTaskDone, setTaskOpen, setTaskHold, setTaskResume, setTaskHints, addTask, deleteTask, setDueDate, AddTaskOptions, addThema, deleteThema, renameThema, setThemaHints, collectDoneTasks, buildMorganJournalPrompt, journalToday } from './actions'
 import { loadConfig, saveConfig } from './config'
 import { loadWorklog, addWorklogMinutes, setWorklogMinutes } from './worklog'
 import { spawnClaude } from './claude'
@@ -10,9 +10,15 @@ import { parseCommand } from './commands'
 import { dataDir } from './paths'
 import { getAccessToken, setManualToken } from './graphAuth'
 import { createBlocker, BlockerInput } from './graphCalendar'
+import { localToday } from './date'
 
 const appRoot  = app.getAppPath()
 const todosPath = path.join(dataDir(), 'todos.md')
+// Morgan lives in this widget's .claude/agents/morgan.md, so we spawn `claude -p --agent
+// morgan` with cwd = the widget project root — that's where agent auto-discovery finds it.
+// The journal + goal files live in the separate Meetings workspace, so Morgan's spec and
+// the journal prompt reference them by ABSOLUTE path.
+const WIDGET_DIR = appRoot
 const iconPath = path.join(appRoot, 'assets', 'icon.ico')
 let win: BrowserWindow | null = null
 
@@ -56,7 +62,7 @@ function createWindow() {
     icon: iconPath,
     frame: false,
     transparent: true,
-    alwaysOnTop: true,
+    alwaysOnTop: cfg.alwaysOnTop,
     skipTaskbar: false,
     resizable: true,
     webPreferences: {
@@ -98,6 +104,18 @@ ipcMain.handle('todos:setDone', (_e, taskNumber: string, taskSection: string) =>
 
 ipcMain.handle('todos:setOpen', (_e, taskNumber: string, taskSection: string) => {
   setTaskOpen(todosPath, taskNumber, taskSection)
+  const content = fs.readFileSync(todosPath, 'utf-8')
+  return parseTodos(content)
+})
+
+ipcMain.handle('todos:setHold', (_e, taskNumber: string, taskSection: string) => {
+  setTaskHold(todosPath, taskNumber, taskSection)
+  const content = fs.readFileSync(todosPath, 'utf-8')
+  return parseTodos(content)
+})
+
+ipcMain.handle('todos:setResume', (_e, taskNumber: string, taskSection: string) => {
+  setTaskResume(todosPath, taskNumber, taskSection)
   const content = fs.readFileSync(todosPath, 'utf-8')
   return parseTodos(content)
 })
@@ -238,6 +256,52 @@ ipcMain.handle('claude:send', async (_e, message: string) => {
     const content = fs.readFileSync(todosPath, 'utf-8')
     return { message: result.message, data: parseTodos(content) }
   }
+
+  // Journal: hand off to the Morgan agent so done tasks get categorized task-specifically
+  // against the 3 Performance goals (not just listed). Async → can't live in the sync
+  // parseCommand. Falls back to the local achievements-only journal if the CLI fails.
+  const journalMatch = message.trim().match(/^journal(?:\s+(?:for\s+)?(.+))?$/i)
+  if (journalMatch) {
+    const arg = journalMatch[1]?.trim().toLowerCase()
+    let dateArg: string
+    if (!arg || arg === 'today') {
+      dateArg = localToday()
+    } else if (arg === 'yesterday') {
+      const d = new Date(); d.setDate(d.getDate() - 1)
+      dateArg = localToday(d)
+    } else {
+      dateArg = arg
+    }
+
+    const doneTasks = collectDoneTasks(todosPath, dateArg)
+    if (doneTasks.length === 0) {
+      const content = fs.readFileSync(todosPath, 'utf-8')
+      return { message: `Keine für ${dateArg} erledigten Tasks gefunden.`, data: parseTodos(content) }
+    }
+
+    // linkedThemen from the config is passed to Morgan only as a soft hint — the
+    // authoritative task→goal decision is Morgan's, per task.
+    const cfg = loadConfig()
+    const linkedHints = cfg.ziele
+      .filter(z => z.linkedThemen.length > 0)
+      .map(z => `- ${z.name}: ${z.linkedThemen.join(', ')}`)
+      .join('\n')
+
+    const prompt = buildMorganJournalPrompt(dateArg, doneTasks, linkedHints)
+    let reply: string
+    try {
+      reply = await spawnClaude(prompt, { agent: 'morgan', cwd: WIDGET_DIR })
+    } catch (err) {
+      // CLI missing or non-zero exit — write the local achievements-only journal so the
+      // user still gets an entry, and say so.
+      const fallback = journalToday(todosPath, dateArg)
+      const reason = err instanceof Error ? err.message : String(err)
+      reply = `⚠️ Morgan konnte nicht aufgerufen werden (${reason}). Fallback: ${fallback}`
+    }
+    const content = fs.readFileSync(todosPath, 'utf-8')
+    return { message: reply, data: parseTodos(content) }
+  }
+
   // Fall back to Claude for unrecognized commands
   const reply = await spawnClaude(message)
   const content = fs.readFileSync(todosPath, 'utf-8')

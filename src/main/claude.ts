@@ -1,9 +1,21 @@
 import { spawn } from 'child_process'
 
-export function spawnClaude(message: string): Promise<string> {
+export interface SpawnClaudeOptions {
+  // Force a specific named agent (project `.claude/agents/<name>.md`, resolved from cwd).
+  agent?: string
+  // Working directory the CLI runs in — determines which project agents + CLAUDE.md load.
+  cwd?: string
+}
+
+export function spawnClaude(message: string, opts: SpawnClaudeOptions = {}): Promise<string> {
   return new Promise((resolve, reject) => {
-    const proc = spawn('claude', ['-p', '--dangerously-skip-permissions', '-'], {
+    const args = ['-p', '--dangerously-skip-permissions']
+    if (opts.agent) args.push('--agent', opts.agent)
+    args.push('-')
+
+    const proc = spawn('claude', args, {
       shell: true,
+      cwd: opts.cwd,
       env: { ...process.env },
     })
 

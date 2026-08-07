@@ -97,9 +97,10 @@ function TaskTree({ tasks, depth = 0, onToggle, onSaveHints }: { tasks: Task[]; 
             title={blockDone ? 'Erst alle Unteraufgaben erledigen' : undefined}
             onChange={() => onToggle(task)}
           />
-          <span className={`themen-task-text ${task.isDone ? 'done' : ''}`}>
+          <span className={`themen-task-text ${task.isDone ? 'done' : ''} ${task.isOnHold ? 'on-hold' : ''}`}>
             #{task.number} {task.text}
           </span>
+          {task.isOnHold && <span className="task-badge hold">⏸ On Hold</span>}
           {(() => {
             const iv = findInterval(task.hints)
             return iv ? <IntervalBar start={iv.start} end={iv.end} /> : null
@@ -219,7 +220,7 @@ export default function ThemenPanel({ themen, onToggle, onSaveHints, onThemenUpd
             })()}
             <HintPopup
               task={{ number: '', text: active.thema, status: '', section: active.projekt,
-                      project: active.projekt, isDone: false, isDoneToday: false,
+                      project: active.projekt, isDone: false, isDoneToday: false, isOnHold: false,
                       doneDate: '', dueDate: '', hints: active.hints }}
               onSave={async hints => { const d = await window.api.setThemaHints(active.projekt, hints); onThemenUpdate?.(d) }}
             />

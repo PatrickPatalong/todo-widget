@@ -28,6 +28,7 @@ export function parseTodos(content: string): ParseResult {
   const dueThisWeek: Task[] = []
   const overdue: Task[] = []
   const noDueDate: Task[] = []
+  const onHold: Task[] = []
   const doneToday: Task[] = []
   const allTasks: Record<string, Task> = {}
 
@@ -80,6 +81,9 @@ export function parseTodos(content: string): ParseResult {
     }
 
     const isDone = /Done|Closed|Completed|Erledigt/i.test(taskStatus)
+    // "On Hold" is a third state — not done, but also not actively open. It stays
+    // visible but drops out of the due-date buckets and the progress denominator.
+    const isOnHold = !isDone && /On.?Hold/i.test(taskStatus)
 
     let doneDate = ''
     if (isDone) {
@@ -101,6 +105,7 @@ export function parseTodos(content: string): ParseResult {
       project: taskProject,
       isDone,
       isDoneToday: isDone && doneDate === today,
+      isOnHold,
       doneDate,
       dueDate,
       hints,
@@ -110,10 +115,11 @@ export function parseTodos(content: string): ParseResult {
 
     if (task.isDoneToday) doneToday.push(task)
     if (isHeute) { heute.push(task); continue }
-    if (!isDone && dueDate && dueDate < today) overdue.push(task)
-    if (!isDone && dueDate === today) dueToday.push(task)
-    else if (!isDone && dueDate > today && dueDate <= weekEnd) dueThisWeek.push(task)
-    if (!isDone && !dueDate) noDueDate.push(task)
+    if (isOnHold) onHold.push(task)
+    if (!isDone && !isOnHold && dueDate && dueDate < today) overdue.push(task)
+    if (!isDone && !isOnHold && dueDate === today) dueToday.push(task)
+    else if (!isDone && !isOnHold && dueDate > today && dueDate <= weekEnd) dueThisWeek.push(task)
+    if (!isDone && !isOnHold && !dueDate) noDueDate.push(task)
   }
 
   // Deduplicate doneToday (Heute section wins)
@@ -126,7 +132,7 @@ export function parseTodos(content: string): ParseResult {
 
   const themen = parseThemen(content, allTasks)
 
-  return { heute, dueToday, dueThisWeek, overdue, noDueDate, doneToday: dedupedDone, allTasks, themen }
+  return { heute, dueToday, dueThisWeek, overdue, noDueDate, onHold, doneToday: dedupedDone, allTasks, themen }
 }
 
 function parseThemen(content: string, allTasks: Record<string, Task>): Thema[] {
@@ -158,7 +164,7 @@ function parseThemen(content: string, allTasks: Record<string, Task>): Thema[] {
     const tasks = Object.values(allTasks)
       .filter(t => t.section === projekt)
       .sort((a, b) => taskSortKey(a.number) - taskSortKey(b.number))
-    const openCount = tasks.filter(t => !t.isDone).length
+    const openCount = tasks.filter(t => !t.isDone && !t.isOnHold).length
 
     themen.push({ thema, projekt, openCount, tasks, hints: sectionHints[projekt] ?? [] })
   }
