@@ -222,6 +222,7 @@ export default function ThemenPanel({ themen, onToggle, onSaveHints, onThemenUpd
               task={{ number: '', text: active.thema, status: '', section: active.projekt,
                       project: active.projekt, isDone: false, isDoneToday: false, isOnHold: false,
                       doneDate: '', dueDate: '', hints: active.hints }}
+              openUp
               onSave={async hints => { const d = await window.api.setThemaHints(active.projekt, hints); onThemenUpdate?.(d) }}
             />
           </div>

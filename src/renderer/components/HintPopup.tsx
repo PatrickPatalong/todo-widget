@@ -6,6 +6,11 @@ const HINT_TYPES = ['TaskType', 'Budgethinweis', 'Projektplanung', 'Zeitraum']
 interface Props {
   task: Task
   onSave: (hints: string[]) => void
+  // Open the popup upward (anchored to the button's bottom) instead of downward.
+  // Used for the top-level "Über-Theme" ⓘ, which sits at the very top of the
+  // scrolling .themen-task-list — a downward popup would be clipped by that
+  // container's overflow. Growing upward keeps it fully visible.
+  openUp?: boolean
 }
 
 function parseHint(hint: string): { type: string; text: string } {
@@ -23,16 +28,28 @@ function formatInterval(von: string, bis: string): string {
   return `${von} - ${bis}`
 }
 
-export default function HintPopup({ task, onSave }: Props) {
+export default function HintPopup({ task, onSave, openUp }: Props) {
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [rows, setRows] = useState<{ id: number; type: string; text: string }[]>([])
   const nextId = useRef(0)
   const popupRef = useRef<HTMLDivElement>(null)
+  const btnRef = useRef<HTMLButtonElement>(null)
+  // For openUp: the popup is rendered position:fixed anchored to the button so it
+  // escapes the .themen-task-list scroll container (which clips an absolutely
+  // positioned child in either direction). `right`/`bottom` from the viewport edge.
+  const [fixedPos, setFixedPos] = useState<{ right: number; bottom: number } | null>(null)
 
   const makeRow = (type: string, text: string) => ({ id: nextId.current++, type, text })
 
   const hasHints = task.hints.length > 0
+
+  // Recompute the fixed anchor point (openUp only): above the button, right-aligned to it.
+  const computeFixedPos = () => {
+    if (!openUp || !btnRef.current) return
+    const r = btnRef.current.getBoundingClientRect()
+    setFixedPos({ right: window.innerWidth - r.right, bottom: window.innerHeight - r.top + 4 })
+  }
 
   useEffect(() => {
     if (!open) return
@@ -50,6 +67,7 @@ export default function HintPopup({ task, onSave }: Props) {
     e.stopPropagation()
     if (!open) {
       setEditing(false)
+      computeFixedPos()
       setOpen(true)
     } else if (!editing) {
       setOpen(false)
@@ -58,6 +76,7 @@ export default function HintPopup({ task, onSave }: Props) {
 
   const handleDoubleClick = (e: React.MouseEvent) => {
     e.stopPropagation()
+    computeFixedPos()
     setRows(task.hints.length > 0
       ? task.hints.map(h => { const p = parseHint(h); return makeRow(p.type, p.text) })
       : [makeRow(HINT_TYPES[0], '')]
@@ -83,6 +102,7 @@ export default function HintPopup({ task, onSave }: Props) {
   return (
     <div className="hint-wrap" ref={popupRef}>
       <button
+        ref={btnRef}
         className={`hint-btn ${hasHints ? 'has-hints' : ''}`}
         onClick={handleClick}
         onDoubleClick={handleDoubleClick}
@@ -90,7 +110,10 @@ export default function HintPopup({ task, onSave }: Props) {
       >ⓘ</button>
 
       {open && (
-        <div className="hint-popup">
+        <div
+          className={`hint-popup ${openUp ? 'hint-popup--up' : ''}`}
+          style={openUp && fixedPos ? { position: 'fixed', right: fixedPos.right, bottom: fixedPos.bottom, top: 'auto' } : undefined}
+        >
           {!editing ? (
             <>
               {hasHints ? (

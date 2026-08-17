@@ -6,7 +6,9 @@ release/
 todos.md
 todo-widget-thema-hints.json
 worklog.json
+projectlog.json
 
 # Persönliche Daten / generierte Artefakte — nicht ins öffentliche Repo
 Goals/
-bwb-dashboard.html
+Dashboard/
+screenshots/

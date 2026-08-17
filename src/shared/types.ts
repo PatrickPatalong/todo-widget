@@ -68,6 +68,7 @@ export interface FullWidgetConfig extends WidgetConfig {
   accentColor: string
   themenConfig: Record<string, ThemaConfig>
   ziele: ZielEntry[]
+  onboarded: boolean
 }
 
 export type IpcChannel =

@@ -35,6 +35,7 @@
     "concurrently": "^10.0.4",
     "electron": "^43.2.0",
     "electron-builder": "^26.15.3",
+    "playwright": "^1.62.1",
     "typescript": "^7.0.2",
     "vite": "^8.2.0",
     "wait-on": "^9.1.0"

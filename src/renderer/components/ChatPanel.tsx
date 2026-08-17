@@ -51,6 +51,7 @@ const ChatPanel = forwardRef<ChatPanelHandle, Props>(({ onResult }, ref) => {
           value={input}
           onChange={e => setInput(e.target.value)}
           onKeyDown={onKeyDown}
+          readOnly={loading}
         />
         <button className="btn-send" onClick={send} disabled={loading}>
           {loading ? '...' : 'Send'}

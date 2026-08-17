@@ -6,14 +6,18 @@ import type { ChatPanelHandle } from './components/ChatPanel'
 import ThemenPanel from './components/ThemenPanel'
 import QuickAddPopup from './components/QuickAddPopup'
 import SettingsPanel from './components/SettingsPanel'
+import MonatsreportPanel from './components/MonatsreportPanel'
+import OnboardingWizard from './components/OnboardingWizard'
 import { parseZeitMinutes, setZeitHint } from './lib/timer'
-import { weekMinutes, formatHM, formatSaldo, parseDuration, WEEK_TARGET_MIN } from './lib/worklog'
+import { weekMinutes, formatHM, formatSaldo, parseDuration, WEEK_TARGET_MIN, overtimeMinutes, formatOvertime } from './lib/worklog'
 import { localToday } from './lib/date'
 
 declare global {
   interface Window {
     api: {
       loadTodos: () => Promise<ParseResult>
+      bootstrapError: () => Promise<string>
+      dataPaths: () => Promise<{ dataDir: string; todosPath: string }>
       setDone: (num: string, section: string) => Promise<ParseResult>
       setOpen: (num: string, section: string) => Promise<ParseResult>
       setHold: (num: string, section: string) => Promise<ParseResult>
@@ -22,6 +26,7 @@ declare global {
       addTask: (opts: { text: string; project?: string; subtaskOf?: string; dueDate?: string; section?: string }) => Promise<ParseResult>
       deleteTask: (taskNumber: string) => Promise<ParseResult>
       setDueDate: (taskNumber: string, dateStr: string) => Promise<ParseResult>
+      setTaskText: (taskNumber: string, text: string) => Promise<ParseResult>
       addThema: (thema: string, projekt: string) => Promise<ParseResult>
       deleteThema: (thema: string) => Promise<ParseResult>
       renameThema: (oldName: string, newName: string) => Promise<ParseResult>
@@ -31,9 +36,12 @@ declare global {
       parseExcel: (filePath: string) => Promise<{ ok: boolean; rows?: Record<string, unknown>[]; error?: string }>
       loadConfig: () => Promise<unknown>
       saveConfig: (cfg: unknown) => Promise<void>
+      writeEnv: (values: Record<string, string>) => Promise<{ ok: boolean; error?: string }>
       loadWorklog: () => Promise<Record<string, number>>
       addWorklogMinutes: (date: string, minutes: number) => Promise<Record<string, number>>
       setWorklogMinutes: (date: string, minutes: number) => Promise<Record<string, number>>
+      loadProjectlog: () => Promise<Record<string, Record<string, number>>>
+      addProjectlogMinutes: (date: string, projekt: string, minutes: number) => Promise<Record<string, Record<string, number>>>
       sendClaude: (msg: string) => Promise<{ message: string; data: ParseResult }>
       closeWindow: () => void
       collapse: (v: boolean) => void
@@ -50,22 +58,48 @@ export default function App() {
   const [data, setData] = useState<ParseResult | null>(null)
   const [collapsed, setCollapsed] = useState(false)
   const [noDueDateOpen, setNoDueDateOpen] = useState(false)
-  const [quickAddMode, setQuickAddMode] = useState<'add' | 'due' | 'delete' | null>(null)
+  const [quickAddMode, setQuickAddMode] = useState<'add' | 'delete' | 'edit' | null>(null)
   const [showSettings, setShowSettings] = useState(false)
+  const [showReport, setShowReport] = useState(false)
+  const [showOnboarding, setShowOnboarding] = useState(false)
   const [projectFilter, setProjectFilter] = useState('')
   const [widgetConfig, setWidgetConfig] = useState<FullWidgetConfig | null>(null)
   const [timer, setTimer] = useState<{ projekt: string; startedAt: number } | null>(null)
   const [nowTick, setNowTick] = useState(0)
   const [worklog, setWorklog] = useState<Record<string, number>>({})
+  const [projectlog, setProjectlog] = useState<Record<string, Record<string, number>>>({})
   const [workStart, setWorkStart] = useState<number | null>(null)
   const [editWork, setEditWork] = useState<string | null>(null)
   const [showWorktime, setShowWorktime] = useState(true)
   const chatRef = useRef<ChatPanelHandle>(null)
   const lastSpaceRef = useRef(0)
+  // Speaking error strip: set whenever loading or an IPC mutation fails, so a broken
+  // action tells the user what/where instead of silently doing nothing.
+  const [loadError, setLoadError] = useState('')
+  const [dataPaths, setDataPaths] = useState<{ dataDir: string; todosPath: string } | null>(null)
 
   const load = useCallback(async () => {
-    const result = await window.api.loadTodos()
-    setData(result)
+    try {
+      const result = await window.api.loadTodos()
+      setData(result)
+      setLoadError('')
+    } catch (err) {
+      setData(prev => prev ?? null)
+      setLoadError(`todos.md konnte nicht geladen werden: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }, [])
+
+  // Wrap an IPC mutation so a failure surfaces as a speaking error strip and returns
+  // undefined, instead of throwing into an unhandled rejection and silently no-op'ing.
+  const safeApi = useCallback(async <T,>(fn: () => Promise<T>, label: string): Promise<T | undefined> => {
+    try {
+      const r = await fn()
+      setLoadError('')
+      return r
+    } catch (err) {
+      setLoadError(`${label} fehlgeschlagen: ${err instanceof Error ? err.message : String(err)}`)
+      return undefined
+    }
   }, [])
 
   // ── Globaler Arbeitszeit-Timer (defined early so the keyboard handler can reference it) ──
@@ -77,9 +111,12 @@ export default function App() {
     } else {
       const minutes = Math.round((Date.now() - workStart) / 60000)
       setWorkStart(null)
-      if (minutes > 0) setWorklog(await window.api.addWorklogMinutes(todayStr(), minutes))
+      if (minutes > 0) {
+        const r = await safeApi(() => window.api.addWorklogMinutes(todayStr(), minutes), 'Arbeitszeit buchen')
+        if (r) setWorklog(r)
+      }
     }
-  }, [workStart])
+  }, [workStart, safeApi])
 
   // Save a manually edited "today" value. The input is the total booked minutes for today.
   // If the timer is running, restart its session clock so the edit isn't double-counted on stop.
@@ -88,14 +125,27 @@ export default function App() {
     const mins = parseDuration(editWork)
     setEditWork(null)
     if (mins === null) return
-    setWorklog(await window.api.setWorklogMinutes(todayStr(), mins))
+    const r = await safeApi(() => window.api.setWorklogMinutes(todayStr(), mins), 'Arbeitszeit speichern')
+    if (r) setWorklog(r)
     if (workStart !== null) setWorkStart(Date.now())
-  }, [editWork, workStart])
+  }, [editWork, workStart, safeApi])
 
   useEffect(() => {
     load()
-    window.api.loadConfig().then(cfg => setWidgetConfig(cfg as FullWidgetConfig))
+    window.api.loadConfig().then(cfg => {
+      const full = cfg as FullWidgetConfig
+      setWidgetConfig(full)
+      // First-run onboarding: show the wizard until it has been completed or skipped
+      // once (the `onboarded` flag is the authority, not whether tasks exist — a user
+      // who already added tasks manually should not be re-onboarded).
+      if (full && full.onboarded !== true) setShowOnboarding(true)
+    })
     window.api.loadWorklog().then(setWorklog)
+    window.api.loadProjectlog().then(setProjectlog)
+    window.api.dataPaths().then(setDataPaths).catch(() => {})
+    // Surface a first-run bootstrap failure (couldn't create the data folder /
+    // starter files) as the same speaking strip.
+    window.api.bootstrapError().then(msg => { if (msg) setLoadError(msg) }).catch(() => {})
     const unsub = window.api.onTodosUpdated((d) => setData(d as ParseResult))
     return unsub
   }, [load])
@@ -133,11 +183,14 @@ export default function App() {
   }, [toggleWork])
 
   const handleToggle = useCallback(async (task: Task) => {
-    const result = task.isDone
-      ? await window.api.setOpen(task.number, task.section)
-      : await window.api.setDone(task.number, task.section)
-    setData(result)
-  }, [])
+    const result = await safeApi(
+      () => task.isDone
+        ? window.api.setOpen(task.number, task.section)
+        : window.api.setDone(task.number, task.section),
+      task.isDone ? 'Aufhaken' : 'Abhaken',
+    )
+    if (result) setData(result)
+  }, [safeApi])
 
   // Pause/resume a task: On Hold ↔ Offen. Toggles based on current state.
   const handleHold = useCallback(async (task: Task) => {
@@ -162,9 +215,12 @@ export default function App() {
     const thema = data?.themen.find(th => th.projekt === t.projekt)
     const current = parseZeitMinutes(thema?.hints ?? [])
     const newHints = setZeitHint(thema?.hints ?? [], current + minutes)
-    const result = await window.api.setThemaHints(t.projekt, newHints)
-    setData(result)
-  }, [data])
+    const result = await safeApi(() => window.api.setThemaHints(t.projekt, newHints), 'Zeit buchen')
+    if (result) setData(result)
+    // Zusätzlich pro Tag+Projekt buchen (Datenquelle für den Monatsreport).
+    const pl = await safeApi(() => window.api.addProjectlogMinutes(localToday(), t.projekt, minutes), 'Projektzeit buchen')
+    if (pl) setProjectlog(pl)
+  }, [data, safeApi])
 
   const startTimer = useCallback(async (projekt: string) => {
     if (timer) {
@@ -238,9 +294,9 @@ export default function App() {
   }, [timer, bookTimer, workStart])
 
   const handleSaveHints = useCallback(async (task: Task, hints: string[]) => {
-    const result = await window.api.setHints(task.number, task.section, hints)
-    setData(result)
-  }, [])
+    const result = await safeApi(() => window.api.setHints(task.number, task.section, hints), 'Hinweise speichern')
+    if (result) setData(result)
+  }, [safeApi])
 
   const handleCollapse = () => {
     const next = !collapsed
@@ -255,12 +311,24 @@ export default function App() {
   const totalToday   = openHeute + openDueToday + openOverdue + doneCount
   const progress     = totalToday > 0 ? (doneCount / totalToday) * 100 : 0
 
+  // Data loaded, but there's nothing to show anywhere → first-run/empty state.
+  const isEmpty = !!data && data.themen.length === 0 &&
+    data.heute.length === 0 && data.dueToday.length === 0 && data.overdue.length === 0 &&
+    data.dueThisWeek.length === 0 && data.noDueDate.length === 0 && data.onHold.length === 0 &&
+    data.doneToday.length === 0
+
   // Worked-time display: booked minutes + the currently running session.
   const today = localToday()
   const runningMin = workStart !== null ? Math.round((Date.now() - workStart) / 60000) : 0
   const todayMin = (worklog[today] ?? 0) + runningMin
   const weekMin = weekMinutes(worklog, today) + runningMin
   const overTarget = weekMin > WEEK_TARGET_MIN
+
+  // Kumulative Überstunden über alle erfassten Tage. Der laufende Timer wird auf
+  // den heutigen Wert draufgerechnet, damit ein noch nicht gebuchter Tag korrekt
+  // als erfasster Tag zählt (inkl. seines 8h-Solls).
+  const overtimeMin = overtimeMinutes({ ...worklog, [today]: todayMin })
+  const overtimeNeg = overtimeMin < 0
 
   // Project filter: a task matches if its section OR its (Heute) project equals the filter.
   const matchesFilter = (t: Task) =>
@@ -352,6 +420,14 @@ export default function App() {
           <span className={`worktime-week ${overTarget ? 'over' : ''}`}>
             Woche {formatHM(weekMin)}/40h ({formatSaldo(weekMin)})
           </span>
+          <span className="worktime-sep">·</span>
+          <span
+            className={`worktime-overtime ${overtimeNeg ? 'neg' : 'pos'}`}
+            onClick={() => setShowReport(true)}
+            title="Überstunden gesamt (Ist − 8h je erfasstem Tag) — klicken für Monatsreport"
+          >
+            Saldo {formatOvertime(overtimeMin)}
+          </span>
         </div>
       )}
 
@@ -364,9 +440,9 @@ export default function App() {
               onClick={() => setQuickAddMode(m => m === 'add' ? null : 'add')}
             >+ Hinzufügen</button>
             <button
-              className={`quickbar-seg ${quickAddMode === 'due' ? 'active' : ''}`}
-              onClick={() => setQuickAddMode(m => m === 'due' ? null : 'due')}
-            >📅 Fällig</button>
+              className={`quickbar-seg ${quickAddMode === 'edit' ? 'active' : ''}`}
+              onClick={() => setQuickAddMode(m => m === 'edit' ? null : 'edit')}
+            >✏️ Ändern</button>
             <button
               className={`quickbar-seg delete ${quickAddMode === 'delete' ? 'active' : ''}`}
               onClick={() => setQuickAddMode(m => m === 'delete' ? null : 'delete')}
@@ -375,6 +451,7 @@ export default function App() {
           {quickAddMode && data && (
             <QuickAddPopup
               themen={data.themen}
+              allTasks={data.allTasks}
               mode={quickAddMode}
               onResult={d => { setData(d); setQuickAddMode(null) }}
               onClose={() => setQuickAddMode(null)}
@@ -393,9 +470,30 @@ export default function App() {
         </>
       )}
 
+      {/* Speaking error strip: load or IPC failure */}
+      {!collapsed && loadError && (
+        <div className="load-error" title={dataPaths?.todosPath}>
+          ⚠ {loadError}
+          {dataPaths && <span className="load-error-path"> · {dataPaths.todosPath}</span>}
+          <button className="load-error-retry" onClick={() => load()}>↻ Neu laden</button>
+        </div>
+      )}
+
       {!collapsed && (
         <>
           <div className="widget-content">
+            {/* Empty / first-run state */}
+            {isEmpty && !loadError && (
+              <div className="empty-state">
+                <div className="empty-state-title">Noch keine Aufgaben</div>
+                <div className="empty-state-hint">
+                  Öffne ⚙ um Themen &amp; Ziele anzulegen, oder ＋ zum Hinzufügen einer Aufgabe.
+                </div>
+                <button className="empty-state-cta" onClick={() => setShowOnboarding(true)}>
+                  🚀 Einrichtung starten
+                </button>
+              </div>
+            )}
             {/* Themen */}
             {data && data.themen.length > 0 && (
               <ThemenPanel
@@ -499,6 +597,38 @@ export default function App() {
           }}
           onClose={() => setShowSettings(false)}
           onThemenUpdate={(newData) => setData(newData)}
+        />
+      )}
+
+      {/* Monatsreport */}
+      {showReport && (
+        <MonatsreportPanel
+          worklog={worklog}
+          projectlog={projectlog}
+          onClose={() => setShowReport(false)}
+        />
+      )}
+
+      {/* Onboarding-Wizard (Erststart oder manuell über die Empty-State-Karte) */}
+      {showOnboarding && widgetConfig && data && (
+        <OnboardingWizard
+          themen={data.themen}
+          config={widgetConfig}
+          dataPaths={dataPaths}
+          onDataUpdate={setData}
+          safeApi={safeApi}
+          onComplete={async (cfg) => {
+            await safeApi(() => window.api.saveConfig(cfg), 'Einrichtung speichern')
+            setWidgetConfig(cfg)
+            setShowOnboarding(false)
+          }}
+          onClose={async () => {
+            // Skipping still marks onboarded so the wizard doesn't reappear on every start.
+            const cfg = { ...widgetConfig, onboarded: true }
+            await safeApi(() => window.api.saveConfig(cfg), 'Einrichtung speichern')
+            setWidgetConfig(cfg)
+            setShowOnboarding(false)
+          }}
         />
       )}
     </div>

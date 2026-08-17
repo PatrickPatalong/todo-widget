@@ -2,29 +2,87 @@ import { app, BrowserWindow, ipcMain, screen, dialog, powerMonitor, shell, clipb
 import * as path from 'path'
 import * as fs from 'fs'
 import { parseTodos } from './parser'
-import { setTaskDone, setTaskOpen, setTaskHold, setTaskResume, setTaskHints, addTask, deleteTask, setDueDate, AddTaskOptions, addThema, deleteThema, renameThema, setThemaHints, collectDoneTasks, buildMorganJournalPrompt, journalToday } from './actions'
+import { setTaskDone, setTaskOpen, setTaskHold, setTaskResume, setTaskHints, addTask, deleteTask, setDueDate, setTaskText, AddTaskOptions, addThema, deleteThema, renameThema, setThemaHints, collectDoneTasks, buildMorganJournalPrompt, journalToday } from './actions'
 import { loadConfig, saveConfig } from './config'
 import { loadWorklog, addWorklogMinutes, setWorklogMinutes } from './worklog'
+import { loadProjectlog, addProjectlogMinutes } from './projectlog'
 import { spawnClaude } from './claude'
 import { parseCommand } from './commands'
 import { dataDir } from './paths'
+import { writeEnv } from './env'
 import { getAccessToken, setManualToken } from './graphAuth'
 import { createBlocker, BlockerInput } from './graphCalendar'
-import { localToday } from './date'
+import { localToday, resolveDateRange } from './date'
 
 const appRoot  = app.getAppPath()
 const todosPath = path.join(dataDir(), 'todos.md')
-// Morgan lives in this widget's .claude/agents/morgan.md, so we spawn `claude -p --agent
-// morgan` with cwd = the widget project root — that's where agent auto-discovery finds it.
-// The journal + goal files live in the separate Meetings workspace, so Morgan's spec and
-// the journal prompt reference them by ABSOLUTE path.
-const WIDGET_DIR = appRoot
 const iconPath = path.join(appRoot, 'assets', 'icon.ico')
 let win: BrowserWindow | null = null
+// Set when the first-run bootstrap fails — surfaced to the renderer as a speaking
+// error strip instead of letting the widget come up blank/broken.
+let bootstrapError = ''
 
 // Group the taskbar entry as our own app (own icon/name, pinnable) instead of the
 // generic "Electron" grouping. Must match the shortcut's AppUserModelID.
 app.setAppUserModelId('com.patalong.todowidget')
+
+// An empty parse result — returned when todos.md can't be read, so the renderer
+// shows an empty state instead of the whole app crashing on a missing file.
+function emptyResult(): ReturnType<typeof parseTodos> {
+  return {
+    heute: [], dueToday: [], dueThisWeek: [], overdue: [], noDueDate: [],
+    onHold: [], doneToday: [], allTasks: {}, themen: [],
+  }
+}
+
+// First-run bootstrap: make the single data dir self-initializing so the widget
+// works on any machine (colleague or author) without manual setup. Idempotent —
+// only creates what's missing. Any failure is captured in `bootstrapError` and
+// shown to the user rather than crashing the main process.
+function ensureDataDir(): void {
+  try {
+    const dir = dataDir() // also mkdir's the root (idempotent)
+
+    // Starter todos.md so the first launch is never blank. The later onboarding
+    // wizard fills exactly this file. Format per CLAUDE.md (Heute = 5 columns,
+    // Themen = a 2-column table).
+    if (!fs.existsSync(todosPath)) {
+      const starter = [
+        '# ToDos',
+        '',
+        '## Themen',
+        '',
+        '| Thema | Projekt |',
+        '|-------|---------|',
+        '',
+        '## Heute',
+        '',
+        '| # | Aufgabe | Projekt | Status | Erledigt am |',
+        '|---|---------|---------|--------|-------------|',
+        '',
+      ].join('\n')
+      fs.writeFileSync(todosPath, starter, 'utf-8')
+    }
+
+    // Journal folder (Morgan writes YYYY-MM/YYYY-MM-DD.md here).
+    fs.mkdirSync(path.join(dir, 'Journal'), { recursive: true })
+
+    // Copy the slim Morgan agent template into the data dir so `claude -p --agent
+    // morgan` (cwd = dataDir) can auto-discover it. Only if missing — never clobber
+    // a user's edited agent.
+    const agentDir = path.join(dir, '.claude', 'agents')
+    const agentFile = path.join(agentDir, 'morgan.md')
+    if (!fs.existsSync(agentFile)) {
+      const template = path.join(appRoot, 'assets', 'templates', 'morgan.md')
+      if (fs.existsSync(template)) {
+        fs.mkdirSync(agentDir, { recursive: true })
+        fs.copyFileSync(template, agentFile)
+      }
+    }
+  } catch (err) {
+    bootstrapError = `Datenordner konnte nicht initialisiert werden: ${err instanceof Error ? err.message : String(err)}`
+  }
+}
 
 // True if the window rect overlaps a connected display by at least a grabbable margin,
 // so a stale position from an unplugged monitor doesn't hide the window off-screen.
@@ -39,6 +97,7 @@ function isOnSomeDisplay(x: number, y: number, w: number, h: number): boolean {
 }
 
 function createWindow() {
+  ensureDataDir()
   const cfg = loadConfig()
   const { workArea } = screen.getPrimaryDisplay()
 
@@ -92,8 +151,14 @@ function saveWindowBounds() {
 // ─── IPC Handlers ─────────────────────────────────────────────────────────────
 
 ipcMain.handle('todos:load', () => {
-  const content = fs.readFileSync(todosPath, 'utf-8')
-  return parseTodos(content)
+  try {
+    const content = fs.readFileSync(todosPath, 'utf-8')
+    return parseTodos(content)
+  } catch {
+    // Bootstrap should have created the file; this guards a race/deletion so the
+    // renderer gets an empty state instead of a crash.
+    return emptyResult()
+  }
 })
 
 ipcMain.handle('todos:setDone', (_e, taskNumber: string, taskSection: string) => {
@@ -144,15 +209,36 @@ ipcMain.handle('todos:setDueDate', (_e, taskNumber: string, dateStr: string) => 
   return parseTodos(content)
 })
 
+ipcMain.handle('todos:setText', (_e, taskNumber: string, text: string) => {
+  setTaskText(todosPath, taskNumber, text)
+  const content = fs.readFileSync(todosPath, 'utf-8')
+  return parseTodos(content)
+})
+
 ipcMain.handle('config:load', () => loadConfig())
 
 ipcMain.handle('config:save', (_e, cfg) => saveConfig(cfg))
+
+// Merge key/value pairs into <dataDir>/.env (used by the onboarding wizard to store
+// MS_CLIENT_ID/MS_TENANT_ID). Speaking error instead of a silent no-op.
+ipcMain.handle('env:write', (_e, values: Record<string, string>) => {
+  try {
+    writeEnv(values)
+    return { ok: true }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  }
+})
 
 ipcMain.handle('worklog:load', () => loadWorklog())
 
 ipcMain.handle('worklog:addMinutes', (_e, date: string, minutes: number) => addWorklogMinutes(date, minutes))
 
 ipcMain.handle('worklog:setMinutes', (_e, date: string, minutes: number) => setWorklogMinutes(date, minutes))
+
+ipcMain.handle('projectlog:load', () => loadProjectlog())
+
+ipcMain.handle('projectlog:addMinutes', (_e, date: string, projekt: string, minutes: number) => addProjectlogMinutes(date, projekt, minutes))
 
 ipcMain.handle('themen:add', (_e, thema, projekt) => {
   addThema(todosPath, thema, projekt)
@@ -263,6 +349,65 @@ ipcMain.handle('claude:send', async (_e, message: string) => {
   const journalMatch = message.trim().match(/^journal(?:\s+(?:for\s+)?(.+))?$/i)
   if (journalMatch) {
     const arg = journalMatch[1]?.trim().toLowerCase()
+
+    // Goals come from the widget config (ziele[]) — name + weight, no external file.
+    // linkedThemen is passed to Morgan only as a soft hint — the authoritative
+    // task→goal decision is Morgan's, per task. Loaded ONCE, reused for every day.
+    const cfg = loadConfig()
+    const goalsBlock = cfg.ziele
+      .map(z => `   - ${z.name}${z.weight ? ` (${z.weight}%)` : ''}${z.notes ? ` — ${z.notes}` : ''}`)
+      .join('\n')
+    const linkedHints = cfg.ziele
+      .filter(z => z.linkedThemen.length > 0)
+      .map(z => `- ${z.name}: ${z.linkedThemen.join(', ')}`)
+      .join('\n')
+
+    // Journal one day via Morgan. Returns a short status line. Skips silently-empty days
+    // upstream — this is only called for days that actually have done tasks.
+    const journalOneDay = async (day: string): Promise<string> => {
+      const doneTasks = collectDoneTasks(todosPath, day)
+      const prompt = buildMorganJournalPrompt(day, doneTasks, goalsBlock, linkedHints)
+      try {
+        return await spawnClaude(prompt, { agent: 'morgan', cwd: dataDir() })
+      } catch (err) {
+        // CLI missing or non-zero exit — write the local achievements-only journal so the
+        // user still gets an entry, and say so.
+        const fallback = journalToday(todosPath, day)
+        const reason = err instanceof Error ? err.message : String(err)
+        return `⚠️ Morgan konnte nicht aufgerufen werden (${reason}). Fallback: ${fallback}`
+      }
+    }
+
+    // Batch mode: "journal for last week / letzte woche / last 5 days" resolves to a list
+    // of days. We loop, skip days with no achievements and days already journaled ("sofern
+    // noch nicht geschehen" — the default), and call Morgan per remaining day. A range
+    // string that isn't a recognized span returns null → the single-date path below runs.
+    const range = arg ? resolveDateRange(arg) : null
+    if (range) {
+      const journaled: string[] = []
+      const skippedExisting: string[] = []
+      const skippedEmpty: string[] = []
+      for (const day of range) {
+        if (collectDoneTasks(todosPath, day).length === 0) { skippedEmpty.push(day); continue }
+        const journalFile = path.join(dataDir(), 'Journal', day.slice(0, 7), `${day}.md`)
+        if (fs.existsSync(journalFile)) { skippedExisting.push(day); continue }
+        const line = await journalOneDay(day)
+        journaled.push(`**${day}** — ${line}`)
+      }
+
+      const parts: string[] = []
+      if (journaled.length) parts.push(`Journalisiert (${journaled.length}):\n${journaled.join('\n\n')}`)
+      if (skippedExisting.length) parts.push(`Übersprungen (schon vorhanden): ${skippedExisting.join(', ')}`)
+      if (skippedEmpty.length) parts.push(`Übersprungen (keine Achievements): ${skippedEmpty.join(', ')}`)
+      const summary = parts.length
+        ? parts.join('\n\n')
+        : `Nichts zu journalisieren für „${arg}" (${range[0]}–${range[range.length - 1]}).`
+
+      const content = fs.readFileSync(todosPath, 'utf-8')
+      return { message: summary, data: parseTodos(content) }
+    }
+
+    // Single-day path (today / yesterday / a bare YYYY-MM-DD).
     let dateArg: string
     if (!arg || arg === 'today') {
       dateArg = localToday()
@@ -273,31 +418,12 @@ ipcMain.handle('claude:send', async (_e, message: string) => {
       dateArg = arg
     }
 
-    const doneTasks = collectDoneTasks(todosPath, dateArg)
-    if (doneTasks.length === 0) {
+    if (collectDoneTasks(todosPath, dateArg).length === 0) {
       const content = fs.readFileSync(todosPath, 'utf-8')
       return { message: `Keine für ${dateArg} erledigten Tasks gefunden.`, data: parseTodos(content) }
     }
 
-    // linkedThemen from the config is passed to Morgan only as a soft hint — the
-    // authoritative task→goal decision is Morgan's, per task.
-    const cfg = loadConfig()
-    const linkedHints = cfg.ziele
-      .filter(z => z.linkedThemen.length > 0)
-      .map(z => `- ${z.name}: ${z.linkedThemen.join(', ')}`)
-      .join('\n')
-
-    const prompt = buildMorganJournalPrompt(dateArg, doneTasks, linkedHints)
-    let reply: string
-    try {
-      reply = await spawnClaude(prompt, { agent: 'morgan', cwd: WIDGET_DIR })
-    } catch (err) {
-      // CLI missing or non-zero exit — write the local achievements-only journal so the
-      // user still gets an entry, and say so.
-      const fallback = journalToday(todosPath, dateArg)
-      const reason = err instanceof Error ? err.message : String(err)
-      reply = `⚠️ Morgan konnte nicht aufgerufen werden (${reason}). Fallback: ${fallback}`
-    }
+    const reply = await journalOneDay(dateArg)
     const content = fs.readFileSync(todosPath, 'utf-8')
     return { message: reply, data: parseTodos(content) }
   }
@@ -338,16 +464,30 @@ ipcMain.on('window:collapse', (_e, collapsed: boolean) => {
 })
 
 // ─── File watcher — push updates to renderer ──────────────────────────────────
-fs.watch(todosPath, () => {
-  if (!win) return
+// Registered after createWindow()/ensureDataDir() so todos.md is guaranteed to
+// exist; watching a missing file throws. Wrapped so a delete/rename race can't
+// crash the main process.
+function watchTodos() {
   try {
-    const content = fs.readFileSync(todosPath, 'utf-8')
-    win.webContents.send('todos:updated', parseTodos(content))
+    fs.watch(todosPath, () => {
+      if (!win) return
+      try {
+        const content = fs.readFileSync(todosPath, 'utf-8')
+        win.webContents.send('todos:updated', parseTodos(content))
+      } catch {}
+    })
   } catch {}
-})
+}
+
+// Renderer asks for any bootstrap failure so it can show a speaking error strip.
+ipcMain.handle('app:bootstrapError', () => bootstrapError)
+
+// Renderer needs the resolved data paths for speaking error messages.
+ipcMain.handle('app:dataPaths', () => ({ dataDir: dataDir(), todosPath }))
 
 app.whenReady().then(() => {
   createWindow()
+  watchTodos()
   // Kurz bevor der PC in den Standby geht: laufende Timer im Renderer buchen,
   // damit die Session-Zeit nicht verloren geht, wenn der Prozess suspendiert wird.
   powerMonitor.on('suspend', () => win?.webContents.send('power:suspend'))

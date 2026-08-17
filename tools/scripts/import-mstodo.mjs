@@ -3,7 +3,7 @@
  * MS To Do → todos.md importer
  *
  * Usage:
- *   node scripts/import-mstodo.mjs
+ *   node tools/scripts/import-mstodo.mjs
  *
  * Prerequisites:
  *   1. Create an Azure App Registration with:
