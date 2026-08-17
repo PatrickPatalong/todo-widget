@@ -1,8 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { WidgetConfig } from '../shared/types'
+import type { FullWidgetConfig } from '../shared/types'
 
 contextBridge.exposeInMainWorld('api', {
   loadTodos:   ()                                              => ipcRenderer.invoke('todos:load'),
+  bootstrapError: ()                                           => ipcRenderer.invoke('app:bootstrapError'),
+  dataPaths:   ()                                              => ipcRenderer.invoke('app:dataPaths'),
   setDone:     (num: string, section: string)                 => ipcRenderer.invoke('todos:setDone', num, section),
   setOpen:     (num: string, section: string)                 => ipcRenderer.invoke('todos:setOpen', num, section),
   setHold:     (num: string, section: string)                 => ipcRenderer.invoke('todos:setHold', num, section),
@@ -11,11 +13,15 @@ contextBridge.exposeInMainWorld('api', {
   addTask:     (opts: { text: string; project?: string; subtaskOf?: string; dueDate?: string; section?: string }) => ipcRenderer.invoke('todos:addTask', opts),
   deleteTask:  (taskNumber: string)                                                              => ipcRenderer.invoke('todos:deleteTask', taskNumber),
   setDueDate:  (taskNumber: string, dateStr: string)                                             => ipcRenderer.invoke('todos:setDueDate', taskNumber, dateStr),
+  setTaskText: (taskNumber: string, text: string)                                                => ipcRenderer.invoke('todos:setText', taskNumber, text),
   loadConfig:  ()                                              => ipcRenderer.invoke('config:load'),
-  saveConfig:  (cfg: Partial<WidgetConfig>)                   => ipcRenderer.invoke('config:save', cfg),
+  saveConfig:  (cfg: Partial<FullWidgetConfig>)               => ipcRenderer.invoke('config:save', cfg),
+  writeEnv:    (values: Record<string, string>)              => ipcRenderer.invoke('env:write', values),
   loadWorklog: ()                                              => ipcRenderer.invoke('worklog:load'),
   addWorklogMinutes: (date: string, minutes: number)          => ipcRenderer.invoke('worklog:addMinutes', date, minutes),
   setWorklogMinutes: (date: string, minutes: number)          => ipcRenderer.invoke('worklog:setMinutes', date, minutes),
+  loadProjectlog: ()                                          => ipcRenderer.invoke('projectlog:load'),
+  addProjectlogMinutes: (date: string, projekt: string, minutes: number) => ipcRenderer.invoke('projectlog:addMinutes', date, projekt, minutes),
   sendClaude:  (msg: string)                                  => ipcRenderer.invoke('claude:send', msg),
   closeWindow: ()                                              => ipcRenderer.send('window:close'),
   collapse:    (v: boolean)                                    => ipcRenderer.send('window:collapse', v),

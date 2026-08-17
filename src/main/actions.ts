@@ -1,8 +1,14 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import { localToday } from './date'
+import { dataDir } from './paths'
 
-const JOURNAL_BASE = 'C:\\Users\\I759500\\Desktop\\Private Projekte\\Meetings\\journal'
+// The journal lives inside the single data dir (userData when distributed, project
+// root in dev). No hardcoded path, no configuration needed — the folder is created
+// by the first-run bootstrap in index.ts.
+function journalDir(): string {
+  return path.join(dataDir(), 'Journal')
+}
 
 const today = () => localToday()
 
@@ -61,7 +67,7 @@ export function setTaskDone(filePath: string, taskNumber: string, taskSection = 
       const sm = line.match(/^## (.+)/)
       if (sm) {
         if (currentSection.toLowerCase() === moveTask!.project.trim().toLowerCase()) insertIndex = newLines.length
-        currentSection = sm[1].trim()
+        currentSection = sectionName(sm[1])
       }
 
       let out = line
@@ -294,6 +300,48 @@ export function setDueDate(filePath: string, taskNumber: string, dateStr: string
   writeLines(filePath, lines)
 }
 
+// Replace ONLY the task-text column (column 2) of a task row, preserving every other
+// column, an optional "↳ " subtask prefix, the trailing "**Fällig: …**" badge and any
+// "|| hints". Split the row the same way collectDoneTasks does (main part vs. hints at
+// "||", badge stripped off the main part first) so the column count isn't thrown off by
+// the badge — otherwise the text would land in the wrong cell.
+export function setTaskText(filePath: string, taskNumber: string, newText: string): void {
+  const escaped = taskNumber.replace(/\./g, '\\.')
+  const re = new RegExp(`^\\| ${escaped} \\|`)
+  const lines = readLines(filePath).map(line => {
+    if (!re.test(line)) return line
+
+    const [mainRaw, hintsPart] = line.split('||', 2)
+    const hintsStr = hintsPart !== undefined ? ` || ${hintsPart.trim()}` : ''
+
+    // Peel the Fällig/Due badge off the main part so it doesn't count as a column.
+    const badgeMatch = mainRaw.match(/\s*\*\*(?:Fällig|Due):\s*\d{4}-\d{2}-\d{2}\*\*\s*$/)
+    const badgeStr = badgeMatch ? ` ${badgeMatch[0].trim()}` : ''
+    const mainNoBadge = badgeMatch ? mainRaw.slice(0, badgeMatch.index).trimEnd() : mainRaw.trimEnd()
+
+    // A markdown row "| a | b | c |" splits to ["", "a", "b", "c", ""] — the first
+    // and last elements are artifacts of the leading/trailing pipe, the real cells
+    // are in between. cells[0] = number, cells[1] = task text.
+    const cells = mainNoBadge.split('|').map(c => c.trim()).slice(1, -1)
+    if (cells.length < 2) return line
+    // Whether this row is a subtask is decided by its EXISTING prefix, not by the
+    // incoming text: the "Ändern" flow loads task.text (which still carries the "↳ ")
+    // into the edit field and passes it straight back, so strip any leading arrow(s)
+    // off newText before re-applying — otherwise each edit stacks another "↳".
+    const hadArrow = /^↳/.test(cells[1])
+    const cleanText = newText.trim().replace(/^(?:↳\s*)+/, '').trim()
+    cells[1] = (hadArrow ? '↳ ' : '') + cleanText
+
+    // Rebuild "| a | b | … |". Empty cells (e.g. the unfilled "Erledigt am") would
+    // render as "|  |" (double space) via join; collapse those back to "| |" to
+    // match the file's style. Adjacent empties overlap, so replace until stable.
+    let rebuilt = '| ' + cells.join(' | ') + ' |'
+    while (rebuilt.includes('|  |')) rebuilt = rebuilt.replace(/\|  \|/g, '| |')
+    return `${rebuilt.trimEnd()}${badgeStr}${hintsStr}`
+  })
+  writeLines(filePath, lines)
+}
+
 export function deleteTask(filePath: string, taskNumber: string): void {
   const escaped = taskNumber.replace(/\./g, '\\.')
   const prefix = taskNumber + '.'
@@ -405,22 +453,29 @@ export function collectDoneTasks(todosFilePath: string, dateStr: string): string
   return doneTasks
 }
 
-// Build the prompt handed to the Morgan agent (`claude -p --agent morgan`, cwd = the widget
-// project root — that's where Morgan's .claude/agents/morgan.md is auto-discovered). Because
-// the journal + goal files live in the SEPARATE Meetings workspace (not the cwd), every path
-// here is ABSOLUTE. Morgan reads the goal file itself and decides, PER TASK, which of the 3
-// weighted Performance goals each achievement contributes to — the categorization is
-// task-specific, never project-wide. `linkedHints` (from todo-widget.config.json's
-// ziele.linkedThemen) is passed only as a soft hint, not an authoritative mapping.
-export function buildMorganJournalPrompt(dateStr: string, doneTasks: string[], linkedHints: string): string {
-  const monthDir = path.join(JOURNAL_BASE, dateStr.slice(0, 7))
+// Build the prompt handed to the Morgan agent (`claude -p --agent morgan`, cwd = the data
+// dir — that's where the first-run bootstrap copies .claude/agents/morgan.md so agent
+// auto-discovery finds it). The journal file lives inside the data dir too; its path is
+// absolute so Morgan writes to the right place regardless of cwd. The goals come from the
+// widget config (ziele[]) — no external Goals file. Morgan decides, PER TASK, which goal each
+// achievement contributes to; `linkedHints` (ziele.linkedThemen) is only a soft hint.
+export function buildMorganJournalPrompt(dateStr: string, doneTasks: string[], goalsBlock: string, linkedHints: string): string {
+  const monthDir = path.join(journalDir(), dateStr.slice(0, 7))
   const journalFile = path.join(monthDir, `${dateStr}.md`)
-  // notes/00-Org/10-Goals/Goals 2026.md sits next to the journal/ tree in the Meetings root.
-  const goalsFile = path.join(JOURNAL_BASE, '..', 'notes', '00-Org', '10-Goals', 'Goals 2026.md')
 
   const hintBlock = linkedHints.trim()
     ? `\n\nOptionaler Kontext-Hinweis (Ziel↔Projekt-Verknüpfungen aus der Widget-Config, NUR als grober Anhaltspunkt — die eigentliche Zuordnung entscheidest du task-spezifisch):\n${linkedHints.trim()}`
     : ''
+
+  // Without configured goals, skip the goal-contribution step entirely (achievements only).
+  const goalsStep = goalsBlock.trim()
+    ? `2. Fülle den Block **Contribution Performance Goals**: ordne JEDE erledigte Task
+   TASK-SPEZIFISCH einem der folgenden gewichteten Ziele zu:
+${goalsBlock.trim()}
+   Die Zuordnung ist PRO TASK, NICHT pauschal pro Projekt — dieselbe Projekt-Sektion kann Tasks
+   für verschiedene Ziele enthalten. Gruppiere die Tasks unter dem jeweiligen Ziel und begründe
+   kurz, wo nicht offensichtlich.`
+    : `2. Es sind keine Ziele konfiguriert — lasse den Block **Contribution Performance Goals** leer.`
 
   return `Erstelle bzw. aktualisiere den Tages-Journal-Eintrag für ${dateStr} unter \`${journalFile}\` (absoluter Pfad).
 
@@ -429,12 +484,7 @@ ${doneTasks.join('\n')}
 
 Aufgaben:
 1. Fülle den Block **Achievements:** mit genau diesen erledigten Tasks (als saubere Liste).
-2. Fülle den Block **Contribution Performance Goals**: ordne JEDE erledigte Task
-   TASK-SPEZIFISCH einem der 3 gewichteten Performance-Ziele aus \`${goalsFile}\` zu
-   (Goal 1 Drive SAP Services Portfolio 50%, Goal 2 Drive Innovation Adoption 15%,
-   Goal 3 Learning & Knowledge Sharing 35%). Die Zuordnung ist PRO TASK, NICHT pauschal pro Projekt —
-   dieselbe Projekt-Sektion kann Tasks für verschiedene Ziele enthalten. Gruppiere die Tasks unter dem
-   jeweiligen Ziel und begründe kurz, wo nicht offensichtlich.
+${goalsStep}
 3. Lies die Datei zuerst, falls sie existiert, und aktualisiere die Blöcke (nicht überschreiben, was schon da ist).
 4. **Key Learnings** und **Decision made** NICHT ausfüllen — die bleiben manuell.
 
@@ -444,7 +494,7 @@ Antworte am Ende mit einer kurzen Bestätigung (Datei-Pfad + Anzahl Tasks + Ziel
 export function journalToday(todosFilePath: string, dateOverride?: string): string {
   const dateStr = dateOverride ?? today()
   const [year, month] = dateStr.split('-')
-  const monthDir = path.join(JOURNAL_BASE, `${year}-${month}`)
+  const monthDir = path.join(journalDir(), `${year}-${month}`)
   const journalFile = path.join(monthDir, `${dateStr}.md`)
 
   const doneTasks = collectDoneTasks(todosFilePath, dateStr)

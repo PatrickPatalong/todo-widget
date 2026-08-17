@@ -18,6 +18,7 @@ const defaults: FullWidgetConfig = {
   accentColor: '#5599FF',
   themenConfig: {},
   ziele: [],
+  onboarded: false,
 }
 
 export function loadConfig(): FullWidgetConfig {
@@ -71,6 +72,7 @@ export function loadConfig(): FullWidgetConfig {
         accentColor:       typeof json.accentColor === 'string' ? json.accentColor : defaults.accentColor,
         themenConfig,
         ziele,
+        onboarded:         json.onboarded === true,
       }
     }
   } catch {}

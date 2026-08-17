@@ -5,7 +5,7 @@ import { dataDir } from './paths'
 import { loadEnv } from './env'
 
 // Microsoft Graph auth via OAuth Device Flow — raw https, no MSAL (mirrors
-// scripts/import-mstodo.mjs). Access + refresh tokens are cached locally so the
+// tools/scripts/import-mstodo.mjs). Access + refresh tokens are cached locally so the
 // user only logs in once; the refresh token buys new access tokens silently.
 
 const SCOPE = 'Calendars.ReadWrite offline_access'

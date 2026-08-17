@@ -1,31 +1,54 @@
 import React, { useState, useEffect, useRef } from 'react'
-import type { ParseResult, Thema } from '../../shared/types'
+import type { ParseResult, Thema, Task } from '../../shared/types'
 import { localToday } from '../lib/date'
 
-type Mode = 'add' | 'due' | 'delete'
+type Mode = 'add' | 'delete' | 'edit'
 
 interface Props {
   themen: Thema[]
   mode: Mode
+  allTasks?: Record<string, Task>
   onResult: (data: ParseResult) => void
   onClose: () => void
 }
 
 const TODAY = localToday()
 
-export default function QuickAddPopup({ themen, mode, onResult, onClose }: Props) {
+export default function QuickAddPopup({ themen, mode, allTasks, onResult, onClose }: Props) {
   const [texts, setTexts] = useState<string[]>([''])
   const [project, setProject] = useState('')
   const [subtaskOf, setSubtaskOf] = useState('')
   const [dueDate, setDueDate] = useState('')
   const [deleteNums, setDeleteNums] = useState<string[]>([''])
-  const [dueNums, setDueNums] = useState<string[]>([''])
+  // Edit mode: which task is being changed, its editable text, and its (possibly
+  // changed) due date. `editLoaded` tracks whether a valid number resolved so we
+  // only show the text/due fields once a task is found.
+  const [editNum, setEditNum] = useState('')
+  const [editText, setEditText] = useState('')
+  const [editDue, setEditDue] = useState('')
+  const [editLoaded, setEditLoaded] = useState(false)
   const [error, setError] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     inputRef.current?.focus()
   }, [mode])
+
+  // Prefill text + due date from the resolved task when the number changes.
+  const loadEditTask = (num: string) => {
+    const key = num.trim()
+    if (!key) { setEditLoaded(false); setError(''); return }
+    const task = allTasks?.[key]
+    if (!task) {
+      setEditLoaded(false)
+      setError(`Keine Aufgabe mit Nummer ${key} gefunden.`)
+      return
+    }
+    setError('')
+    setEditText(task.text)
+    setEditDue(task.dueDate || '')
+    setEditLoaded(true)
+  }
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') onClose()
@@ -57,12 +80,18 @@ export default function QuickAddPopup({ themen, mode, onResult, onClose }: Props
       }
       if (result) onResult(result)
       onClose()
-    } else if (mode === 'due') {
-      const nums = dueNums.map(n => n.trim()).filter(Boolean)
-      if (nums.length === 0) { setError('Mindestens eine Task-Nummer angeben.'); return }
-      if (!dueDate) { setError('Datum angeben (oder "Heute").'); return }
-      let result: ParseResult | null = null
-      for (const num of nums) result = await window.api.setDueDate(num, dueDate)
+    } else if (mode === 'edit') {
+      const num = editNum.trim()
+      if (!num) { setError('Task-Nummer angeben.'); return }
+      const task = allTasks?.[num]
+      if (!task) { setError(`Keine Aufgabe mit Nummer ${num} gefunden.`); return }
+      const newText = editText.trim()
+      if (!newText) { setError('Aufgabentext darf nicht leer sein.'); return }
+      let result: ParseResult | null = await window.api.setTaskText(num, newText)
+      // Only touch the due date when it actually changed (avoids re-writing the badge).
+      if (editDue !== (task.dueDate || '')) {
+        result = await window.api.setDueDate(num, editDue)
+      }
       if (result) onResult(result)
       onClose()
     } else {
@@ -149,45 +178,57 @@ export default function QuickAddPopup({ themen, mode, onResult, onClose }: Props
               />
             </div>
           </>
-        ) : mode === 'due' ? (
+        ) : mode === 'edit' ? (
           <>
             <div className="quickadd-field">
-              <label>Task-Nummer(n) *</label>
-              {dueNums.map((n, i) => (
-                <div key={i} className="quickadd-task-row">
+              <label>Task-Nummer *</label>
+              <input
+                ref={inputRef}
+                className="quickadd-input"
+                placeholder="z.B. 240 oder 240.1"
+                value={editNum}
+                onChange={e => setEditNum(e.target.value)}
+                onBlur={e => loadEditTask(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); loadEditTask(editNum) } }}
+              />
+            </div>
+            {editLoaded && (
+              <>
+                <div className="quickadd-field">
+                  <label>Aufgabentext *</label>
                   <input
-                    ref={i === 0 ? inputRef : undefined}
                     className="quickadd-input"
-                    placeholder="z.B. 240 oder 240.1"
-                    value={n}
-                    onChange={e => listUpdate(setDueNums, i, e.target.value)}
+                    placeholder="Was muss getan werden?"
+                    value={editText}
+                    onChange={e => setEditText(e.target.value)}
                   />
-                  {dueNums.length > 1 && (
-                    <button type="button" className="quickadd-remove-task"
-                      onClick={() => listRemove(setDueNums, i)} title="Entfernen">✕</button>
-                  )}
                 </div>
-              ))}
-              <button type="button" className="quickadd-add-task" onClick={() => listAdd(setDueNums)}>
-                + weitere Nummer
-              </button>
-            </div>
-            <div className="quickadd-field">
-              <label>Fällig am *</label>
-              <div className="quickadd-due-row">
-                <input
-                  className="quickadd-input"
-                  type="date"
-                  value={dueDate}
-                  onChange={e => setDueDate(e.target.value)}
-                />
-                <button
-                  className={`due-today-btn ${dueDate === TODAY ? 'active' : ''}`}
-                  onClick={() => setDueDate(d => d === TODAY ? '' : TODAY)}
-                  type="button"
-                >Heute</button>
-              </div>
-            </div>
+                <div className="quickadd-field">
+                  <label>Fällig am</label>
+                  <div className="quickadd-due-row">
+                    <input
+                      className="quickadd-input"
+                      type="date"
+                      value={editDue}
+                      onChange={e => setEditDue(e.target.value)}
+                    />
+                    <button
+                      className={`due-today-btn ${editDue === TODAY ? 'active' : ''}`}
+                      onClick={() => setEditDue(d => d === TODAY ? '' : TODAY)}
+                      type="button"
+                    >Heute</button>
+                    {editDue && (
+                      <button
+                        className="due-today-btn"
+                        onClick={() => setEditDue('')}
+                        type="button"
+                        title="Fälligkeit entfernen"
+                      >✕</button>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
           </>
         ) : (
           <div className="quickadd-field">
@@ -221,7 +262,7 @@ export default function QuickAddPopup({ themen, mode, onResult, onClose }: Props
             className={`quickadd-submit ${mode === 'delete' ? 'delete' : ''}`}
             onClick={handleSubmit}
           >
-            {mode === 'add' ? 'Hinzufügen' : mode === 'due' ? 'Speichern' : 'Löschen'}
+            {mode === 'add' ? 'Hinzufügen' : mode === 'edit' ? 'Ändern' : 'Löschen'}
           </button>
         </div>
     </div>
