@@ -46,6 +46,8 @@ declare global {
       sendClaude: (msg: string) => Promise<{ message: string; data: ParseResult }>
       closeWindow: () => void
       collapse: (v: boolean) => void
+      focusForPrompt: () => void
+      restoreAfterPrompt: () => void
       onTodosUpdated: (cb: (data: unknown) => void) => () => void
       createCalendarBlocker: (input: { subject: string; bodyText: string; startISO: string; endISO: string; timeZone: string }) => Promise<{ ok: boolean; id?: string; webLink?: string; error?: string }>
       setManualToken: (token: string) => Promise<{ ok: boolean; error?: string }>
@@ -345,12 +347,31 @@ export default function App() {
   // der Listener nur EINMAL registriert wird — sonst würde jede workStart-Änderung
   // ihn neu registrieren und ein gerade geöffnetes Popup könnte sofort wieder
   // geschlossen wirken (Windows feuert 'resume' zudem teils mehrfach).
+  // Öffnet das Themen-Popup UND holt das Widget selbst groß/zentriert/on-top nach
+  // vorne (nicht nur das In-Fenster-Overlay), damit die Abfrage unübersehbar ist.
+  // Entklappt zuvor ein eingeklapptes Fenster. Als Ref gespiegelt, damit der
+  // Resume-Effekt seine leere Dependency behalten kann (kein Stale-Closure).
+  const openResumePrompt = useCallback((subtitle: string | undefined) => {
+    setResumeSubtitle(subtitle)
+    setCollapsed(false)
+    window.api.collapse(false)
+    window.api.focusForPrompt()
+    setResumePrompt(true)
+  }, [])
+  const openResumePromptRef = useRef(openResumePrompt)
+  useEffect(() => { openResumePromptRef.current = openResumePrompt }, [openResumePrompt])
+
+  // Schließt das Popup und stellt die vorherige Fensterlage/-größe wieder her.
+  const closeResumePrompt = useCallback(() => {
+    setResumePrompt(false)
+    window.api.restoreAfterPrompt()
+  }, [])
+
   useEffect(() => {
     return window.api.onPowerResume(() => {
       setWorkStart(prev => prev === null ? Date.now() : prev)
       setResumeNotice('Arbeitszeit-Timer läuft wieder')
-      setResumeSubtitle('Willkommen zurück — der Arbeitszeit-Timer läuft wieder. Wähle ein Thema, um die Zeiterfassung fortzusetzen.')
-      setResumePrompt(true)
+      openResumePromptRef.current('Willkommen zurück — der Arbeitszeit-Timer läuft wieder. Wähle ein Thema, um die Zeiterfassung fortzusetzen.')
     })
   }, [])
 
@@ -367,7 +388,7 @@ export default function App() {
   // den Dependencies) und startet erst wieder, wenn der Timer stoppt/pausiert.
   useEffect(() => {
     if (timer) return
-    const id = setInterval(() => { setResumeSubtitle(undefined); setResumePrompt(true) }, 15 * 60 * 1000)
+    const id = setInterval(() => { openResumePromptRef.current(undefined) }, 15 * 60 * 1000)
     return () => clearInterval(id)
   }, [timer])
 
@@ -721,8 +742,8 @@ export default function App() {
           themen={data?.themen ?? []}
           activeProjekt={timer?.projekt ?? null}
           subtitle={resumeSubtitle}
-          onSelect={async (projekt) => { await startTimer(projekt); setResumePrompt(false) }}
-          onClose={() => setResumePrompt(false)}
+          onSelect={async (projekt) => { await startTimer(projekt); closeResumePrompt() }}
+          onClose={() => closeResumePrompt()}
         />
       )}
     </div>

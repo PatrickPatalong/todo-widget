@@ -150,10 +150,15 @@ function createWindow() {
 
 function saveWindowBounds() {
   if (!win) return
+  if (suppressBoundsSave) return
   const [x, y] = win.getPosition()
   const [w, h] = win.getSize()
   saveConfig({ left: x, top: y, width: w, height: h })
 }
+
+// Guards the 'moved'/'resized' → saveWindowBounds persistence while we temporarily
+// reposition the window for the theme prompt (see window:focusForPrompt).
+let suppressBoundsSave = false
 
 // ─── IPC Handlers ─────────────────────────────────────────────────────────────
 
@@ -468,6 +473,49 @@ ipcMain.on('window:collapse', (_e, collapsed: boolean) => {
   if (!win) return
   const [w] = win.getSize()
   win.setSize(w, collapsed ? 60 : loadConfig().height)
+})
+
+// When the theme prompt (ResumePopup) opens we want the widget itself — not just
+// the in-window overlay — to be big, centered and on top, so it's impossible to
+// miss. We remember the real bounds first and restore them when the prompt closes,
+// so the user's persisted position/size is never clobbered.
+let boundsBeforePrompt: { x: number; y: number; w: number; h: number } | null = null
+
+ipcMain.on('window:focusForPrompt', () => {
+  if (!win) return
+  if (!boundsBeforePrompt) {
+    const [x, y] = win.getPosition()
+    const [w, h] = win.getSize()
+    boundsBeforePrompt = { x, y, w, h }
+  }
+  // Expand to a comfortable size and center on the display under the cursor.
+  const cfg = loadConfig()
+  const targetW = Math.max(cfg.width, 420)
+  const targetH = Math.max(cfg.height, 620)
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+  const { x: ax, y: ay, width: aw, height: ah } = display.workArea
+  const cx = Math.round(ax + (aw - targetW) / 2)
+  const cy = Math.round(ay + (ah - targetH) / 2)
+  // setBounds fires 'moved'/'resized' → saveWindowBounds would persist the centered
+  // pose. Suppress that while we reposition for the prompt.
+  suppressBoundsSave = true
+  if (win.isMinimized()) win.restore()
+  win.setBounds({ x: cx, y: cy, width: targetW, height: targetH })
+  win.show()
+  const wasOnTop = win.isAlwaysOnTop()
+  win.setAlwaysOnTop(true)
+  win.focus()
+  if (!wasOnTop) setTimeout(() => win?.setAlwaysOnTop(false), 400)
+  suppressBoundsSave = false
+})
+
+ipcMain.on('window:restoreAfterPrompt', () => {
+  if (!win || !boundsBeforePrompt) return
+  const b = boundsBeforePrompt
+  boundsBeforePrompt = null
+  suppressBoundsSave = true
+  win.setBounds({ x: b.x, y: b.y, width: b.w, height: b.h })
+  suppressBoundsSave = false
 })
 
 // ─── File watcher — push updates to renderer ──────────────────────────────────
