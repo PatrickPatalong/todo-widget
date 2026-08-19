@@ -8,6 +8,7 @@ import QuickAddPopup from './components/QuickAddPopup'
 import SettingsPanel from './components/SettingsPanel'
 import MonatsreportPanel from './components/MonatsreportPanel'
 import OnboardingWizard from './components/OnboardingWizard'
+import ResumePopup from './components/ResumePopup'
 import { parseZeitMinutes, setZeitHint } from './lib/timer'
 import { weekMinutes, formatHM, formatSaldo, parseDuration, WEEK_TARGET_MIN, overtimeMinutes, formatOvertime } from './lib/worklog'
 import { localToday } from './lib/date'
@@ -50,6 +51,7 @@ declare global {
       setManualToken: (token: string) => Promise<{ ok: boolean; error?: string }>
       onDeviceCode: (cb: (info: { message: string; userCode: string; verificationUri: string }) => void) => () => void
       onPowerSuspend: (cb: () => void) => () => void
+      onPowerResume: (cb: () => void) => () => void
     }
   }
 }
@@ -62,6 +64,13 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false)
   const [showReport, setShowReport] = useState(false)
   const [showOnboarding, setShowOnboarding] = useState(false)
+  // After waking from standby: prompt for the active theme and briefly notify that
+  // the workday timer resumed.
+  const [resumePrompt, setResumePrompt] = useState(false)
+  const [resumeNotice, setResumeNotice] = useState('')
+  // Subtitle for the theme prompt — set on standby-resume, empty for the recurring
+  // 15-min check (which then uses the generic default).
+  const [resumeSubtitle, setResumeSubtitle] = useState<string | undefined>(undefined)
   const [projectFilter, setProjectFilter] = useState('')
   const [widgetConfig, setWidgetConfig] = useState<FullWidgetConfig | null>(null)
   const [timer, setTimer] = useState<{ projekt: string; startedAt: number } | null>(null)
@@ -143,6 +152,9 @@ export default function App() {
     window.api.loadWorklog().then(setWorklog)
     window.api.loadProjectlog().then(setProjectlog)
     window.api.dataPaths().then(setDataPaths).catch(() => {})
+    // Arbeitszeit-Timer beim Öffnen automatisch starten (ab jetzt), sofern nicht
+    // schon einer läuft — so muss der Nutzer die Arbeitszeit nicht manuell starten.
+    setWorkStart(prev => prev === null ? Date.now() : prev)
     // Surface a first-run bootstrap failure (couldn't create the data folder /
     // starter files) as the same speaking strip.
     window.api.bootstrapError().then(msg => { if (msg) setLoadError(msg) }).catch(() => {})
@@ -207,6 +219,38 @@ export default function App() {
     const id = setInterval(() => setNowTick(Date.now()), 1000)
     return () => clearInterval(id)
   }, [timer, workStart])
+
+  // ── Tageswechsel (Mitternacht) ──
+  // Ohne dies würde die Anzeige am alten Kalendertag „hängen" (today wird nur beim
+  // Render neu berechnet) und ein über Mitternacht laufender Arbeitszeit-Timer die
+  // gesamte Session auf den falschen (neuen) Tag buchen. Wir prüfen minütlich das
+  // lokale Datum: springt es um, buchen wir einen laufenden Timer bis Mitternacht
+  // auf den VORTAG und starten ihn frisch ab 00:00 für den neuen Tag → die
+  // Heute-Zeit fängt korrekt wieder bei 0 an.
+  const dayRef = useRef(localToday())
+  useEffect(() => {
+    const check = async () => {
+      const now = localToday()
+      if (now === dayRef.current) return
+      const prevDay = dayRef.current
+      dayRef.current = now
+      // Mitternacht (Beginn des neuen Tages) als Schnittpunkt.
+      const midnight = new Date()
+      midnight.setHours(0, 0, 0, 0)
+      const midnightMs = midnight.getTime()
+      if (workStart !== null) {
+        const minsPrev = Math.round((midnightMs - workStart) / 60000)
+        if (minsPrev > 0) {
+          const r = await safeApi(() => window.api.addWorklogMinutes(prevDay, minsPrev), 'Arbeitszeit buchen')
+          if (r) setWorklog(r)
+        }
+        setWorkStart(midnightMs) // frisch ab Mitternacht für den neuen Tag
+      }
+      setNowTick(Date.now()) // Re-Render, damit today/todayMin frisch sind
+    }
+    const id = setInterval(check, 60000)
+    return () => clearInterval(id)
+  }, [workStart, safeApi])
 
   // Book the running session's minutes onto the theme's Zeit hint.
   const bookTimer = useCallback(async (t: { projekt: string; startedAt: number }) => {
@@ -292,6 +336,40 @@ export default function App() {
       }
     })
   }, [timer, bookTimer, workStart])
+
+  // Auto-Resume nach Standby: beim Aufwachen den Arbeitszeit-Timer automatisch neu
+  // starten (ab jetzt — die Standby-Dauer zählt NICHT als Arbeitszeit, da sie beim
+  // Suspend bereits gebucht und der Timer genullt wurde), kurz benachrichtigen und
+  // ein Popup öffnen, damit der Nutzer das aktive Thema wählt (startet/führt den
+  // Themen-Timer fort). Dependency bewusst leer + funktionales setWorkStart, damit
+  // der Listener nur EINMAL registriert wird — sonst würde jede workStart-Änderung
+  // ihn neu registrieren und ein gerade geöffnetes Popup könnte sofort wieder
+  // geschlossen wirken (Windows feuert 'resume' zudem teils mehrfach).
+  useEffect(() => {
+    return window.api.onPowerResume(() => {
+      setWorkStart(prev => prev === null ? Date.now() : prev)
+      setResumeNotice('Arbeitszeit-Timer läuft wieder')
+      setResumeSubtitle('Willkommen zurück — der Arbeitszeit-Timer läuft wieder. Wähle ein Thema, um die Zeiterfassung fortzusetzen.')
+      setResumePrompt(true)
+    })
+  }, [])
+
+  // Benachrichtigung nach ~5 s automatisch ausblenden.
+  useEffect(() => {
+    if (!resumeNotice) return
+    const id = setTimeout(() => setResumeNotice(''), 5000)
+    return () => clearTimeout(id)
+  }, [resumeNotice])
+
+  // Regelmäßige Themen-Abfrage: solange KEIN Projekt-Timer läuft, alle 15 Minuten
+  // das Themen-Popup öffnen, damit der Nutzer erfasst, woran er arbeitet. Sobald ein
+  // Timer läuft, ruht der Zyklus (der Effekt räumt sein Intervall wegen `timer` in
+  // den Dependencies) und startet erst wieder, wenn der Timer stoppt/pausiert.
+  useEffect(() => {
+    if (timer) return
+    const id = setInterval(() => { setResumeSubtitle(undefined); setResumePrompt(true) }, 15 * 60 * 1000)
+    return () => clearInterval(id)
+  }, [timer])
 
   const handleSaveHints = useCallback(async (task: Task, hints: string[]) => {
     const result = await safeApi(() => window.api.setHints(task.number, task.section, hints), 'Hinweise speichern')
@@ -479,6 +557,11 @@ export default function App() {
         </div>
       )}
 
+      {/* Positive notice strip (e.g. workday timer resumed after standby) */}
+      {!collapsed && resumeNotice && (
+        <div className="resume-notice">✓ {resumeNotice}</div>
+      )}
+
       {!collapsed && (
         <>
           <div className="widget-content">
@@ -629,6 +712,17 @@ export default function App() {
             setWidgetConfig(cfg)
             setShowOnboarding(false)
           }}
+        />
+      )}
+
+      {/* Themen-Auswahl nach dem Aufwachen aus Standby */}
+      {resumePrompt && (
+        <ResumePopup
+          themen={data?.themen ?? []}
+          activeProjekt={timer?.projekt ?? null}
+          subtitle={resumeSubtitle}
+          onSelect={async (projekt) => { await startTimer(projekt); setResumePrompt(false) }}
+          onClose={() => setResumePrompt(false)}
         />
       )}
     </div>

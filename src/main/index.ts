@@ -124,6 +124,8 @@ function createWindow() {
     alwaysOnTop: cfg.alwaysOnTop,
     skipTaskbar: false,
     resizable: true,
+    // Erst zeigen, wenn der Renderer bereit ist (kein weißer Blitz, wirkt schneller).
+    show: false,
     webPreferences: {
       preload: path.join(appRoot, 'dist', 'main', 'main', 'preload.js'),
       contextIsolation: true,
@@ -131,10 +133,15 @@ function createWindow() {
     },
   })
 
+  win.once('ready-to-show', () => win?.show())
+
+  // Dev (NODE_ENV=development): Vite-Dev-Server mit HMR. Sonst: vorgebauter
+  // Renderer aus dist/renderer — kein Vite-Server nötig, deutlich schnellerer Start.
+  // vite baut nach dist/renderer (vite.config outDir), NICHT dist/main/renderer.
   if (process.env.NODE_ENV === 'development') {
     win.loadURL('http://localhost:5173')
   } else {
-    win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'))
+    win.loadFile(path.join(appRoot, 'dist', 'renderer', 'index.html'))
   }
 
   win.on('moved', saveWindowBounds)
@@ -491,5 +498,32 @@ app.whenReady().then(() => {
   // Kurz bevor der PC in den Standby geht: laufende Timer im Renderer buchen,
   // damit die Session-Zeit nicht verloren geht, wenn der Prozess suspendiert wird.
   powerMonitor.on('suspend', () => win?.webContents.send('power:suspend'))
+  powerMonitor.on('lock-screen', () => win?.webContents.send('power:suspend'))
+
+  // Beim Aufwachen: Fenster sichtbar und in den Vordergrund holen, DANN den
+  // Renderer benachrichtigen — sonst erscheint das Themen-Popup unbemerkt hinter
+  // anderen Fenstern (oder im minimierten Widget). Wir binden an mehrere Events,
+  // weil Windows je nach Standby-Modus unterschiedlich feuert: klassisches S3 →
+  // 'resume'; moderner S0/Connected-Standby & Sperrbildschirm → oft nur
+  // 'unlock-screen'. Ein kurzer Zeit-Guard verhindert doppeltes Auslösen, wenn
+  // beide feuern.
+  let lastWake = 0
+  const onWake = () => {
+    const now = Date.now()
+    if (now - lastWake < 3000) return // dedupe: resume + unlock-screen kurz nacheinander
+    lastWake = now
+    if (!win) return
+    if (win.isMinimized()) win.restore()
+    win.show()
+    // Kurz Always-on-Top erzwingen, damit das Fenster zuverlässig nach vorne kommt,
+    // dann die vom Nutzer konfigurierte Einstellung wiederherstellen.
+    const wasOnTop = win.isAlwaysOnTop()
+    win.setAlwaysOnTop(true)
+    win.focus()
+    if (!wasOnTop) setTimeout(() => win?.setAlwaysOnTop(false), 400)
+    win.webContents.send('power:resume')
+  }
+  powerMonitor.on('resume', onWake)
+  powerMonitor.on('unlock-screen', onWake)
 })
 app.on('window-all-closed', () => app.quit())
