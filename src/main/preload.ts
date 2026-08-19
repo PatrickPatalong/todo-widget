@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld('api', {
   sendClaude:  (msg: string)                                  => ipcRenderer.invoke('claude:send', msg),
   closeWindow: ()                                              => ipcRenderer.send('window:close'),
   collapse:    (v: boolean)                                    => ipcRenderer.send('window:collapse', v),
+  focusForPrompt:   ()                                         => ipcRenderer.send('window:focusForPrompt'),
+  restoreAfterPrompt: ()                                       => ipcRenderer.send('window:restoreAfterPrompt'),
   onTodosUpdated: (cb: (data: unknown) => void) => {
     ipcRenderer.on('todos:updated', (_e, data) => cb(data))
     return () => ipcRenderer.removeAllListeners('todos:updated')
