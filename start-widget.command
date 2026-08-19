@@ -1,15 +1,14 @@
 #!/bin/bash
-# Startet das ToDo-Widget auf macOS per Doppelklick (Dev-Modus: Vite + Electron).
-# Nach dem Auschecken einmalig ausführbar machen:  chmod +x start-widget.command
-# Pfad wird aus dem Ort dieses Skripts abgeleitet — portabel, kein hartcodierter Pfad.
+# =============================================================================
+#  ToDo Widget - Schnellstart auf macOS (Prod-Renderer aus dist/, KEIN Vite)
+# -----------------------------------------------------------------------------
+#  >>> WICHTIG: Nach JEDER Code-Aenderung MUSS   npm run build   laufen! <<<
+#  Dieser Start baut NICHT. Er laedt den vorgebauten Renderer aus dist/renderer
+#  und den kompilierten Main aus dist/main. Ohne vorherigen Build startet eine
+#  VERALTETE Version (oder gar nicht, wenn dist/ fehlt).
+#
+#  Nach dem Auschecken einmalig ausfuehrbar machen:  chmod +x start-widget.command
+#  Entwicklung mit Hot-Reload:  npm run dev
+# =============================================================================
 cd "$(dirname "$0")" || exit 1
-
-# Vite im Hintergrund starten; PID merken, um es beim Beenden aufzuräumen.
-npx vite --port 5173 --strictPort &
-VITE_PID=$!
-trap 'kill "$VITE_PID" 2>/dev/null' EXIT
-
-# Kurz warten, bis der Dev-Server steht.
-sleep 3
-
-NODE_ENV=development npx electron .
+npx electron .

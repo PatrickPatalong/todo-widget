@@ -23,11 +23,20 @@ npm run build      # kompiliert den Main-Prozess (dist/main) + Renderer
 
 ## Starten
 
+> ### ⚠️ WICHTIG: Nach JEDER Code-Änderung `npm run build` ausführen!
+> Der Doppelklick-Start baut **nicht**. Er lädt den **vorgebauten** Renderer aus
+> `dist/renderer` und den kompilierten Main aus `dist/main` — das macht den Start
+> deutlich schneller (kein Vite-Dev-Server, keine Wartezeit). Der Preis: Ohne
+> vorherigen `npm run build` startet eine **veraltete** Version (oder gar nicht,
+> wenn `dist/` fehlt). Für aktive Entwicklung mit Hot-Reload stattdessen
+> `npm run dev` nutzen.
+
 ### Windows (Doppelklick)
 
-Doppelklick auf **`start-widget.vbs`** — startet Vite + Electron ohne sichtbares
-Konsolenfenster. Alternativ `start-widget.bat` (mit Fenster). Beide leiten ihren
-Pfad automatisch vom Skript-Ort ab, funktionieren also in jedem Ordner.
+Doppelklick auf **`start-widget.vbs`** — startet Electron ohne sichtbares
+Konsolenfenster (lädt den Prod-Renderer aus `dist/`). Alternativ
+`start-widget.bat` (mit Fenster). Beide leiten ihren Pfad automatisch vom
+Skript-Ort ab, funktionieren also in jedem Ordner.
 
 Für eine Desktop-Verknüpfung: eine `.lnk` auf `wscript.exe` mit Argument dem Pfad
 zur `start-widget.vbs` anlegen.
@@ -40,13 +49,14 @@ Einmalig ausführbar machen, dann per Doppelklick im Finder starten:
 chmod +x start-widget.command
 ```
 
-Doppelklick auf **`start-widget.command`** startet Vite + Electron. Beim ersten
-Mal fragt macOS ggf. nach einer Bestätigung (Gatekeeper) → im Finder
+Doppelklick auf **`start-widget.command`** startet Electron mit dem Prod-Renderer.
+Beim ersten Mal fragt macOS ggf. nach einer Bestätigung (Gatekeeper) → im Finder
 Rechtsklick → „Öffnen".
 
 > **Hinweis (Windows/AppLocker):** Auf verwalteten Windows-Rechnern kann ein
 > paketierter Prod-Build (unsignierte `.exe`) durch AppLocker blockiert sein.
-> Deshalb wird bewusst der Dev-Start (Vite + Electron) genutzt.
+> Deshalb wird bewusst `npx electron .` (signierte Electron-Binary) mit dem
+> vorgebauten Renderer genutzt — kein eigenes `.exe`-Paket.
 
 ## Datenordner
 

@@ -7,18 +7,32 @@ aus einem PowerShell-WPF-Widget (Reste in `legacy-ps1/`).
 
 ## Start / Build
 
-- **Dev:** `npm run dev` (Vite auf :5173 + Electron). Doppelklick-Start:
-  - **Windows:** `start-widget.vbs` → `start-widget.bat` → `npx vite` + `npx electron .`
+> ### ⚠️ ⚠️ NACH JEDER CODE-ÄNDERUNG `npm run build` AUSFÜHREN! ⚠️ ⚠️
+> Der Doppelklick-Start baut **nicht** — er lädt den **vorgebauten** Renderer aus
+> `dist/renderer` und den kompilierten Main aus `dist/main`. Ohne vorherigen
+> `npm run build` startet eine **veraltete** Version (oder gar nicht, wenn `dist/`
+> fehlt). Gilt für Renderer- **und** Main-Änderungen. Für aktive Entwicklung mit
+> Hot-Reload stattdessen `npm run dev`.
+
+- **Dev:** `npm run dev` (Vite auf :5173 + Electron mit Renderer-HMR).
+- **Doppelklick-Start (schnell, lädt Prod-Renderer aus `dist/`, KEIN Vite):**
+  - **Windows:** `start-widget.vbs` → `start-widget.bat` → nur `npx electron .`
     (versteckt, per Desktop-`.lnk` auf `wscript.exe`). Beide Skripte leiten ihren
     Pfad aus dem Skript-Ort ab (`%~dp0` / `WScript.ScriptFullName`), kein
-    hartcodierter Pfad. **Kein Prod-Build**, weil AppLocker unsignierte Exen blockt
-    → Memory `applocker-no-unsigned-exe`.
-  - **macOS:** `start-widget.command` (nach `chmod +x` doppelklickbar) → Vite
-    im Hintergrund + `NODE_ENV=development npx electron .`.
+    hartcodierter Pfad. **Kein Prod-Build/.exe**, weil AppLocker unsignierte Exen
+    blockt → Memory `applocker-no-unsigned-exe`. Deshalb signierte Electron-Binary
+    (`npx electron .`) mit vorgebautem Renderer statt Paket.
+  - **macOS:** `start-widget.command` (nach `chmod +x` doppelklickbar) → nur
+    `npx electron .`.
+  - Der Main lädt im Nicht-Dev-Modus `win.loadFile(dist/renderer/index.html)` statt
+    `loadURL(localhost:5173)`; `show: false` + `ready-to-show` gegen weißes Flackern.
+    `vite.config.ts` nutzt `base: './'` (relative Asset-Pfade, `file://`-tauglich).
+    Memory: `fast-start-prod-renderer`.
 - **Build:** `npm run build` = `tsc -p tsconfig.main.json` (Main → `dist/main/`)
   **und** `vite build` (Renderer → `dist/renderer/`).
 - ⚠️ **Main-Prozess-Änderungen** (`src/main/**`) brauchen `npm run build` + einen
-  **Electron-Neustart** — Vite-HMR deckt nur den Renderer ab. Memory:
+  **Electron-Neustart** — HMR gibt es beim Doppelklick-Start ohnehin nicht (nur bei
+  `npm run dev`, und auch dort nur für den Renderer). Memory:
   `main-process-rebuild-required`.
 - **Setup / Verteilung:** siehe `README.md` (Voraussetzungen node/npm + `claude`
   CLI, Start je OS, Datenordner).
