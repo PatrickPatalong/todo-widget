@@ -46,4 +46,8 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('power:suspend', () => cb())
     return () => ipcRenderer.removeAllListeners('power:suspend')
   },
+  onPowerResume: (cb: () => void) => {
+    ipcRenderer.on('power:resume', () => cb())
+    return () => ipcRenderer.removeAllListeners('power:resume')
+  },
 })
