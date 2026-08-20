@@ -25,6 +25,7 @@ interface Props {
   themen: Thema[]
   onToggle: (task: Task) => void
   onSaveHints?: (task: Task, hints: string[]) => void
+  onEditTask?: (task: Task) => void
   onThemenUpdate?: (data: ParseResult) => void
   activeTimer?: { projekt: string; startedAt: number } | null
   onToggleTimer?: (projekt: string) => void
@@ -47,7 +48,7 @@ function descendants(task: Task, tasks: Task[]): Task[] {
   return tasks.filter(t => t.number.startsWith(task.number + '.'))
 }
 
-function TaskTree({ tasks, depth = 0, onToggle, onSaveHints }: { tasks: Task[]; depth?: number; onToggle: (t: Task) => void; onSaveHints?: (t: Task, hints: string[]) => void }) {
+function TaskTree({ tasks, depth = 0, onToggle, onSaveHints, onEditTask }: { tasks: Task[]; depth?: number; onToggle: (t: Task) => void; onSaveHints?: (t: Task, hints: string[]) => void; onEditTask?: (t: Task) => void }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [doneOpen, setDoneOpen] = useState(false)
 
@@ -105,10 +106,17 @@ function TaskTree({ tasks, depth = 0, onToggle, onSaveHints }: { tasks: Task[]; 
             const iv = findInterval(task.hints)
             return iv ? <IntervalBar start={iv.start} end={iv.end} /> : null
           })()}
+          {onEditTask && (
+            <button
+              className="edit-btn"
+              title="Aufgabe ändern"
+              onClick={() => onEditTask(task)}
+            >✏️</button>
+          )}
           <HintPopup task={task} onSave={hints => onSaveHints?.(task, hints)} />
         </div>
         {hasChildren && isExpanded && (
-          <TaskTree tasks={descendants(task, tasks)} depth={depth + 1} onToggle={onToggle} onSaveHints={onSaveHints} />
+          <TaskTree tasks={descendants(task, tasks)} depth={depth + 1} onToggle={onToggle} onSaveHints={onSaveHints} onEditTask={onEditTask} />
         )}
       </div>
     )
@@ -134,7 +142,7 @@ function TaskTree({ tasks, depth = 0, onToggle, onSaveHints }: { tasks: Task[]; 
   )
 }
 
-export default function ThemenPanel({ themen, onToggle, onSaveHints, onThemenUpdate, activeTimer, onToggleTimer, onResetTimer, onCreateBlocker }: Props) {
+export default function ThemenPanel({ themen, onToggle, onSaveHints, onEditTask, onThemenUpdate, activeTimer, onToggleTimer, onResetTimer, onCreateBlocker }: Props) {
   const [open, setOpen] = useState(false)
   const [activeThema, setActiveThema] = useState<string | null>(null)
   const [calBusy, setCalBusy] = useState(false)
@@ -252,7 +260,7 @@ export default function ThemenPanel({ themen, onToggle, onSaveHints, onThemenUpd
               >OK</button>
             </div>
           )}
-          <TaskTree tasks={active.tasks} onToggle={onToggle} onSaveHints={onSaveHints} />
+          <TaskTree tasks={active.tasks} onToggle={onToggle} onSaveHints={onSaveHints} onEditTask={onEditTask} />
         </div>
       )}
     </div>

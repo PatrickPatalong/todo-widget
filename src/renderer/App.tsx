@@ -63,6 +63,9 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(false)
   const [noDueDateOpen, setNoDueDateOpen] = useState(false)
   const [quickAddMode, setQuickAddMode] = useState<'add' | 'delete' | 'edit' | null>(null)
+  // When editing is triggered from a per-task Edit button, the task number to
+  // preload into QuickAddPopup's edit mode (cleared when the popup closes).
+  const [editTaskNum, setEditTaskNum] = useState<string | undefined>(undefined)
   const [showSettings, setShowSettings] = useState(false)
   const [showReport, setShowReport] = useState(false)
   const [showOnboarding, setShowOnboarding] = useState(false)
@@ -397,6 +400,12 @@ export default function App() {
     if (result) setData(result)
   }, [safeApi])
 
+  // Per-task Edit button: open QuickAddPopup in edit mode, preloaded with this task.
+  const handleEditTask = useCallback((task: Task) => {
+    setEditTaskNum(task.number)
+    setQuickAddMode('edit')
+  }, [])
+
   const handleCollapse = () => {
     const next = !collapsed
     setCollapsed(next)
@@ -552,8 +561,9 @@ export default function App() {
               themen={data.themen}
               allTasks={data.allTasks}
               mode={quickAddMode}
-              onResult={d => { setData(d); setQuickAddMode(null) }}
-              onClose={() => setQuickAddMode(null)}
+              initialEditNum={editTaskNum}
+              onResult={d => { setData(d); setQuickAddMode(null); setEditTaskNum(undefined) }}
+              onClose={() => { setQuickAddMode(null); setEditTaskNum(undefined) }}
             />
           )}
         </>
@@ -604,6 +614,7 @@ export default function App() {
                 themen={data.themen}
                 onToggle={handleToggle}
                 onSaveHints={handleSaveHints}
+                onEditTask={handleEditTask}
                 onThemenUpdate={setData}
                 activeTimer={timer}
                 onToggleTimer={startTimer}

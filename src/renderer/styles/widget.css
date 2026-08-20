@@ -218,6 +218,18 @@ body {
 .hint-btn:hover { color: #5599ff; }
 .hint-btn.has-hints { color: #5599ff; }
 
+.edit-btn {
+  background: transparent;
+  border: none;
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0 2px;
+  flex-shrink: 0;
+  opacity: 0.45;
+  transition: opacity 0.15s;
+}
+.edit-btn:hover { opacity: 1; }
+
 /* ── Chat panel ── */
 .chat-panel {
   border-top: 1px solid rgba(255,255,255,0.08);

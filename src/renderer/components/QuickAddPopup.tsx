@@ -8,13 +8,16 @@ interface Props {
   themen: Thema[]
   mode: Mode
   allTasks?: Record<string, Task>
+  // When opened from a per-task Edit button (edit mode), the task number to
+  // preload so the text/due fields appear immediately without typing a number.
+  initialEditNum?: string
   onResult: (data: ParseResult) => void
   onClose: () => void
 }
 
 const TODAY = localToday()
 
-export default function QuickAddPopup({ themen, mode, allTasks, onResult, onClose }: Props) {
+export default function QuickAddPopup({ themen, mode, allTasks, initialEditNum, onResult, onClose }: Props) {
   const [texts, setTexts] = useState<string[]>([''])
   const [project, setProject] = useState('')
   const [subtaskOf, setSubtaskOf] = useState('')
@@ -49,6 +52,16 @@ export default function QuickAddPopup({ themen, mode, allTasks, onResult, onClos
     setEditDue(task.dueDate || '')
     setEditLoaded(true)
   }
+
+  // Opened from a per-task Edit button: preload that task's number + fields so the
+  // user lands directly on the editable text/due fields.
+  useEffect(() => {
+    if (mode === 'edit' && initialEditNum) {
+      setEditNum(initialEditNum)
+      loadEditTask(initialEditNum)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, initialEditNum])
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') onClose()
