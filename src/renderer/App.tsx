@@ -308,14 +308,19 @@ export default function App() {
       ? done.map(t => `- ${t.text}`).join('\n')
       : '(keine heute erledigten Aufgaben)'
 
-    return window.api.createCalendarBlocker({
+    const res = await window.api.createCalendarBlocker({
       subject: thema.thema,
       bodyText,
       startISO: toLocalISO(start),
       endISO: toLocalISO(end),
       timeZone,
     })
-  }, [data])
+    // Der Blocker hat die gebuchte Zeit im Kalender festgehalten → Themen-Timer
+    // auf 0 zurücksetzen (stoppt auch einen laufenden Timer, löscht den Zeit-Hint),
+    // damit die nächste Session frisch bei 0 startet.
+    if (res?.ok) await resetTimer(projekt)
+    return res
+  }, [data, resetTimer])
 
   // Book the running timer(s) before the window closes.
   const handleClose = useCallback(async () => {
